@@ -2148,14 +2148,60 @@ var XtreamLibraryConfig = (function () {
             urlPlaceholder: 'https://example.com/hook',
             contentType: 'application/json',
             headers: [],
+            // One block per event inside "data", so each event sends the fields it has and only those.
+            // Exactly one block renders, which keeps the commas valid. Numbers and booleans are not quoted.
             template: '{\n' +
                 '  "event": "{{NotificationType}}",\n' +
                 '  "time": "{{UtcTimestamp}}",\n' +
                 '  "title": "{{Title}}",\n' +
                 '  "message": "{{Message}}",\n' +
-                '  "user": "{{UserName}}",\n' +
-                '  "item": "{{ItemName}}",\n' +
-                '  "provider": "{{ProviderName}}"\n' +
+                '  "data": {\n' +
+                '{{#if_equals NotificationType \'StreamStarted\'}}' +
+                '    "provider": "{{ProviderName}}",\n' +
+                '    "user": "{{UserName}}",\n' +
+                '    "device": "{{DeviceName}}",\n' +
+                '    "client": "{{ClientName}}",\n' +
+                '    "item": "{{ItemName}}",\n' +
+                '    "activeStreams": {{ActiveStreams}},\n' +
+                '    "maxConnections": {{MaxConnections}}\n' +
+                '{{/if_equals}}' +
+                '{{#if_equals NotificationType \'StreamStopped\'}}' +
+                '    "provider": "{{ProviderName}}",\n' +
+                '    "user": "{{UserName}}",\n' +
+                '    "device": "{{DeviceName}}",\n' +
+                '    "client": "{{ClientName}}",\n' +
+                '    "item": "{{ItemName}}",\n' +
+                '    "activeStreams": {{ActiveStreams}},\n' +
+                '    "maxConnections": {{MaxConnections}}\n' +
+                '{{/if_equals}}' +
+                '{{#if_equals NotificationType \'StreamLimitReached\'}}' +
+                '    "provider": "{{ProviderName}}",\n' +
+                '    "user": "{{UserName}}",\n' +
+                '    "device": "{{DeviceName}}",\n' +
+                '    "client": "{{ClientName}}",\n' +
+                '    "item": "{{ItemName}}",\n' +
+                '    "maxConnections": {{MaxConnections}}\n' +
+                '{{/if_equals}}' +
+                '{{#if_equals NotificationType \'SyncStarted\'}}' +
+                '    "providerCount": {{ProviderCount}}\n' +
+                '{{/if_equals}}' +
+                '{{#if_equals NotificationType \'SyncCompleted\'}}' +
+                '    "success": {{Success}},\n' +
+                '    "error": "{{Error}}",\n' +
+                '    "durationSeconds": {{DurationSeconds}},\n' +
+                '    "errors": {{Errors}},\n' +
+                '    "movies": { "created": {{MoviesCreated}}, "updated": {{MoviesUpdated}}, "deleted": {{MoviesDeleted}} },\n' +
+                '    "series": { "created": {{SeriesCreated}} },\n' +
+                '    "episodes": { "created": {{EpisodesCreated}}, "updated": {{EpisodesUpdated}}, "deleted": {{EpisodesDeleted}} },\n' +
+                '    "channels": { "created": {{ChannelsCreated}}, "updated": {{ChannelsUpdated}}, "deleted": {{ChannelsDeleted}} }\n' +
+                '{{/if_equals}}' +
+                '{{#if_equals NotificationType \'ProviderAuthFailed\'}}' +
+                '    "provider": "{{ProviderName}}",\n' +
+                '    "host": "{{Host}}",\n' +
+                '    "reason": "{{Reason}}",\n' +
+                '    "statusCode": {{StatusCode}}\n' +
+                '{{/if_equals}}' +
+                '  }\n' +
                 '}'
         },
         Discord: {
