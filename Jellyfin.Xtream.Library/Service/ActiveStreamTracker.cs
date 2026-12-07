@@ -32,7 +32,8 @@ namespace Jellyfin.Xtream.Library.Service;
 
 /// <summary>
 /// Counts the streams playing through each provider and stops playback that would exceed the
-/// provider's <see cref="ProviderConfig.MaxConnections"/>.
+/// provider's <see cref="ProviderConfig.MaxConnections"/> or the user's own
+/// <see cref="PluginConfiguration.UserStreamLimits"/>.
 /// <para>
 /// The STRM files hold the provider's own URL, so playback never passes through the plugin and
 /// the plugin cannot refuse the connection itself. It learns about playback from Jellyfin's
@@ -173,7 +174,7 @@ public sealed class ActiveStreamTracker : IHostedService, IDisposable
         }
     }
 
-    private void PublishStream(string eventName, ActivePlayback stream)
+    private void PublishStream(string eventName, ActivePlayback stream, bool userLimit = false)
     {
         try
         {
@@ -185,7 +186,9 @@ public sealed class ActiveStreamTracker : IHostedService, IDisposable
 
             var provider = providers[stream.ProviderIndex];
             int active = Registry.Count(stream.ProviderIndex);
-            if (eventName == WebhookEvents.StreamLimitReached)
+
+            // A user's own limit says nothing about how full the provider is.
+            if (eventName == WebhookEvents.StreamLimitReached && !userLimit)
             {
                 active = Math.Max(active, provider.MaxConnections);
             }
@@ -240,6 +243,13 @@ public sealed class ActiveStreamTracker : IHostedService, IDisposable
         }
 
         var provider = config.Providers[providerIndex];
+        var userId = e.Session?.UserId ?? Guid.Empty;
+        if (userId == Guid.Empty && e.Users?.FirstOrDefault() is { } firstUser)
+        {
+            userId = firstUser.Id;
+        }
+
+        int userLimit = config.GetUserStreamLimit(userId);
 
         // Read before Refresh, which already lists what the session plays now: a start that was
         // reported before is a repeat, one that was not is a new stream.
@@ -257,9 +267,11 @@ public sealed class ActiveStreamTracker : IHostedService, IDisposable
             e.ClientName ?? e.Session?.Client ?? string.Empty,
             item.Name ?? string.Empty,
             DateTime.UtcNow,
-            item.Id.ToString("N", CultureInfo.InvariantCulture));
+            item.Id.ToString("N", CultureInfo.InvariantCulture),
+            userId);
 
-        if (Registry.TryAcquire(stream, provider.MaxConnections))
+        var result = Registry.TryAcquire(stream, provider.MaxConnections, userLimit);
+        if (result == SlotResult.Acquired)
         {
             if (!alreadyCounted)
             {
@@ -269,32 +281,32 @@ public sealed class ActiveStreamTracker : IHostedService, IDisposable
             return;
         }
 
-        PublishStream(WebhookEvents.StreamLimitReached, stream);
+        var refusal = DescribeRefusal(result, provider, config, userLimit);
+        PublishStream(WebhookEvents.StreamLimitReached, stream, refusal.UserLimit);
         _logger.LogWarning(
-            "Provider {Provider} is at its limit of {Max} streams; stopping {User}'s playback of {Item}",
-            provider.Name,
-            provider.MaxConnections,
+            "{Reason}; stopping {User}'s playback of {Item}",
+            refusal.Reason,
             stream.UserName,
             stream.ItemName);
 
         if (e.Session?.Id is { } sessionId)
         {
-            _ = RefuseAsync(sessionId, provider.Name, provider.EffectiveMaxConnectionsMessage);
+            _ = RefuseAsync(sessionId, refusal);
         }
     }
 
     /// <summary>
-    /// Checks, before a client opens the stream, whether the provider behind an item is full.
-    /// A client only reports playback once the stream plays, and a provider that enforces the
-    /// same limit never lets it start, so <see cref="OnPlaybackStart"/> would never run.
+    /// Checks, before a client opens the stream, whether the provider behind an item is full or
+    /// the user already plays as many streams as they may. A client only reports playback once
+    /// the stream plays, and a provider that enforces the same limit never lets it start, so
+    /// <see cref="OnPlaybackStart"/> would never run.
     /// </summary>
     /// <param name="item">The item the client wants to play.</param>
     /// <param name="sessionKey">The requesting session's id, whose own slot does not count.</param>
-    /// <returns>The provider when it is full, otherwise null.</returns>
-    internal ProviderConfig? FindFullProvider(BaseItem item, string? sessionKey)
+    /// <param name="userId">The requesting user's id; empty when unknown.</param>
+    /// <returns>Why the playback is refused, or null when it may go ahead.</returns>
+    internal StreamRefusal? FindRefusal(BaseItem item, string? sessionKey, Guid userId)
     {
-        Refresh();
-
         PluginConfiguration config;
         try
         {
@@ -312,15 +324,35 @@ public sealed class ActiveStreamTracker : IHostedService, IDisposable
         }
 
         var provider = config.Providers[index];
-        if (provider.MaxConnections <= 0)
+        int userLimit = config.GetUserStreamLimit(userId);
+        if (provider.MaxConnections <= 0 && userLimit <= 0)
         {
             return null;
         }
 
-        int others = Registry.Snapshot().Count(s => s.ProviderIndex == index
-            && !string.Equals(s.Key, sessionKey, StringComparison.Ordinal));
-        return others >= provider.MaxConnections ? provider : null;
+        Refresh();
+        var result = Registry.Check(index, userId, sessionKey, provider.MaxConnections, userLimit);
+        return result == SlotResult.Acquired ? null : DescribeRefusal(result, provider, config, userLimit);
     }
+
+    private static StreamRefusal DescribeRefusal(
+        SlotResult result,
+        ProviderConfig provider,
+        PluginConfiguration config,
+        int userLimit)
+        => result == SlotResult.UserFull
+            ? new StreamRefusal(
+                provider.Name,
+                config.EffectiveUserStreamLimitMessage,
+                string.Create(CultureInfo.InvariantCulture, $"User is at their limit of {userLimit} streams"),
+                provider,
+                UserLimit: true)
+            : new StreamRefusal(
+                provider.Name,
+                provider.EffectiveMaxConnectionsMessage,
+                string.Create(CultureInfo.InvariantCulture, $"Provider {provider.Name} is at its limit of {provider.MaxConnections} streams"),
+                provider,
+                UserLimit: false);
 
     /// <summary>
     /// Rebuilds the list of playing streams from Jellyfin's sessions, which know what every
@@ -360,7 +392,8 @@ public sealed class ActiveStreamTracker : IHostedService, IDisposable
                     session.Client ?? string.Empty,
                     item.Name ?? string.Empty,
                     DateTime.UtcNow,
-                    item.Id.ToString("N", CultureInfo.InvariantCulture)));
+                    item.Id.ToString("N", CultureInfo.InvariantCulture),
+                    session.UserId));
             }
 
             Registry.Reconcile(current);
@@ -376,21 +409,22 @@ public sealed class ActiveStreamTracker : IHostedService, IDisposable
     /// Shows the limit message on a client.
     /// </summary>
     /// <param name="sessionId">The client's session.</param>
-    /// <param name="provider">The provider that is full.</param>
+    /// <param name="refusal">Why the playback was refused.</param>
     /// <returns>A task that completes when the message was sent or failed.</returns>
-    internal Task NotifyAsync(string sessionId, ProviderConfig provider)
-        => SendMessageAsync(sessionId, provider.Name, provider.EffectiveMaxConnectionsMessage);
+    internal Task NotifyAsync(string sessionId, StreamRefusal refusal)
+        => SendMessageAsync(sessionId, refusal.Header, refusal.Message);
 
     /// <summary>
-    /// Raises the webhook for a playback request that was refused because the provider is full.
+    /// Raises the webhook for a playback request that was refused because the provider is full
+    /// or the user already plays as many streams as they may.
     /// </summary>
     /// <param name="item">What the user tried to play.</param>
     /// <param name="session">The user's session, when known.</param>
-    /// <param name="provider">The provider that is full.</param>
-    internal void PublishLimitReached(BaseItem item, SessionInfo? session, ProviderConfig provider)
+    /// <param name="refusal">Why the request was refused.</param>
+    internal void PublishLimitReached(BaseItem item, SessionInfo? session, StreamRefusal refusal)
     {
         var config = Plugin.Instance.Configuration;
-        int index = config.Providers.IndexOf(provider);
+        int index = config.Providers.IndexOf(refusal.Provider);
         PublishStream(
             WebhookEvents.StreamLimitReached,
             new ActivePlayback(
@@ -401,7 +435,9 @@ public sealed class ActiveStreamTracker : IHostedService, IDisposable
                 session?.Client ?? string.Empty,
                 item.Name ?? string.Empty,
                 DateTime.UtcNow,
-                item.Id.ToString("N", CultureInfo.InvariantCulture)));
+                item.Id.ToString("N", CultureInfo.InvariantCulture),
+                session?.UserId ?? Guid.Empty),
+            refusal.UserLimit);
     }
 
     private async Task SendMessageAsync(string sessionId, string providerName, string message)
@@ -460,7 +496,7 @@ public sealed class ActiveStreamTracker : IHostedService, IDisposable
         }
     }
 
-    private async Task RefuseAsync(string sessionId, string providerName, string message)
+    private async Task RefuseAsync(string sessionId, StreamRefusal refusal)
     {
         // Stop first, then show the message once the client has left the player. Sent before the
         // stop, the message is shown over a player that is torn down a moment later, and the
@@ -480,7 +516,7 @@ public sealed class ActiveStreamTracker : IHostedService, IDisposable
         }
 
         await Task.Delay(MessageDelay).ConfigureAwait(false);
-        await SendMessageAsync(sessionId, providerName, message).ConfigureAwait(false);
+        await SendMessageAsync(sessionId, refusal.Header, refusal.Message).ConfigureAwait(false);
     }
 
     private static string? KeyOf(PlaybackProgressEventArgs e)
