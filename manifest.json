@@ -8,6 +8,14 @@
         "category": "General",
         "versions": [
             {
+                "version": "2.0.29.1",
+                "changelog": "Parallel stream limit per user\n\nNew: set how many Xtream streams each Jellyfin user may play at the same time, under Settings > General > \"Parallel streams per user\". The limit counts the user's streams across all providers and is checked before a stream opens and again when it starts. A user over their limit sees a message you can set yourself. Empty or 0 means no limit for that user; each provider's own limit still applies.\n\nThis does not change how many devices a user may be signed in on, which stays a Jellyfin user setting.\n\nThe \"stream limit reached\" webhook also fires when a user's own limit refuses a stream.",
+                "targetAbi": "12.0.0.0",
+                "sourceUrl": "https://github.com/MoritzGrossmann/Jellyfin-Xtream-Library/releases/download/v2.0.29.1/jellyfin-xtream-library_2.0.29.1.zip",
+                "checksum": "B01E5F128AEB4C0EC3CE205073D0A0A1",
+                "timestamp": "2026-12-07T17:54:58Z"
+            },
+            {
                 "version": "2.0.29.0",
                 "changelog": "Release v2.0.29.0: Webhooks tab and native Jellyfin form controls",
                 "targetAbi": "12.0.0.0",
