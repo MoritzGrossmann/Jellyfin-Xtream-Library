@@ -141,6 +141,135 @@ public class StreamLimitTests
         registry.Snapshot().Single().StartedUtc.Should().Be(first.StartedUtc);
     }
 
+    private static readonly Guid Alice = Guid.Parse("11111111-1111-1111-1111-111111111111");
+    private static readonly Guid Bob = Guid.Parse("22222222-2222-2222-2222-222222222222");
+
+    private static ActivePlayback UserStream(string key, Guid user, int provider = 0, string item = "i1")
+        => Stream(key, provider, item) with { UserId = user };
+
+    [Fact]
+    public void AUserBeyondTheirLimitIsRefusedEvenWhenTheProviderHasRoom()
+    {
+        var registry = new StreamSlotRegistry();
+
+        registry.TryAcquire(UserStream("a", Alice), 10, 2).Should().Be(SlotResult.Acquired);
+        registry.TryAcquire(UserStream("b", Alice), 10, 2).Should().Be(SlotResult.Acquired);
+        registry.TryAcquire(UserStream("c", Alice), 10, 2).Should().Be(SlotResult.UserFull);
+
+        registry.CountUser(Alice).Should().Be(2);
+        registry.Snapshot().Should().NotContain(s => s.Key == "c");
+    }
+
+    [Fact]
+    public void AUsersLimitCountsTheirStreamsThroughEveryProvider()
+    {
+        var registry = new StreamSlotRegistry();
+        registry.TryAcquire(UserStream("a", Alice, provider: 0), 0, 2);
+        registry.TryAcquire(UserStream("b", Alice, provider: 1), 0, 2);
+
+        registry.TryAcquire(UserStream("c", Alice, provider: 2), 0, 2).Should().Be(SlotResult.UserFull);
+    }
+
+    [Fact]
+    public void OneUsersLimitDoesNotTouchAnotherUser()
+    {
+        var registry = new StreamSlotRegistry();
+        registry.TryAcquire(UserStream("a", Alice), 0, 1);
+
+        registry.TryAcquire(UserStream("b", Bob), 0, 1).Should().Be(SlotResult.Acquired);
+        registry.TryAcquire(UserStream("c", Alice), 0, 1).Should().Be(SlotResult.UserFull);
+    }
+
+    [Fact]
+    public void AUserSwitchingEpisodesInOneSessionKeepsTheirSlot()
+    {
+        var registry = new StreamSlotRegistry();
+        registry.TryAcquire(UserStream("a", Alice, item: "ep1"), 0, 1);
+
+        registry.TryAcquire(UserStream("a", Alice, item: "ep2"), 0, 1).Should().Be(SlotResult.Acquired);
+        registry.CountUser(Alice).Should().Be(1);
+    }
+
+    [Fact]
+    public void TheProviderLimitStillAppliesToAUserWithRoom()
+    {
+        var registry = new StreamSlotRegistry();
+        registry.TryAcquire(UserStream("a", Bob), 1, 0);
+
+        registry.TryAcquire(UserStream("b", Alice), 1, 5).Should().Be(SlotResult.ProviderFull);
+    }
+
+    [Fact]
+    public void AnUnknownUserIsNotHeldToAUserLimit()
+    {
+        var registry = new StreamSlotRegistry();
+        registry.TryAcquire(UserStream("a", Guid.Empty), 0, 1);
+
+        registry.TryAcquire(UserStream("b", Guid.Empty), 0, 1).Should().Be(SlotResult.Acquired);
+    }
+
+    [Fact]
+    public void CheckDoesNotRegisterAndIgnoresTheAskingSessionsOwnSlot()
+    {
+        var registry = new StreamSlotRegistry();
+        registry.TryAcquire(UserStream("a", Alice), 0, 1);
+
+        registry.Check(0, Alice, "a", 0, 1).Should().Be(SlotResult.Acquired);
+        registry.Check(0, Alice, "other", 0, 1).Should().Be(SlotResult.UserFull);
+        registry.Check(0, Alice, null, 0, 1).Should().Be(SlotResult.UserFull);
+        registry.Snapshot().Should().HaveCount(1);
+    }
+
+    [Fact]
+    public void TheUserLimitIsLookedUpByIdInEitherFormat()
+    {
+        var config = new PluginConfiguration
+        {
+            UserStreamLimits = new()
+            {
+                new UserStreamLimit { UserId = "11111111111111111111111111111111", MaxStreams = 2 },
+                new UserStreamLimit { UserId = "22222222-2222-2222-2222-222222222222", MaxStreams = 3 },
+                new UserStreamLimit { UserId = "not a guid", MaxStreams = 9 },
+            },
+        };
+
+        config.GetUserStreamLimit(Alice).Should().Be(2);
+        config.GetUserStreamLimit(Bob).Should().Be(3);
+        config.GetUserStreamLimit(Guid.NewGuid()).Should().Be(0);
+        config.GetUserStreamLimit(Guid.Empty).Should().Be(0);
+    }
+
+    [Fact]
+    public void ValidateCleansTheUserLimits()
+    {
+        var config = new PluginConfiguration
+        {
+            UserStreamLimits = new()
+            {
+                new UserStreamLimit { UserId = "11111111-1111-1111-1111-111111111111", MaxStreams = 5000 },
+                new UserStreamLimit { UserId = "11111111111111111111111111111111", MaxStreams = 1 },
+                new UserStreamLimit { UserId = "22222222222222222222222222222222", MaxStreams = 0 },
+                new UserStreamLimit { UserId = "garbage", MaxStreams = 2 },
+                null!,
+            },
+        };
+
+        config.Validate();
+
+        config.UserStreamLimits.Should().ContainSingle();
+        config.UserStreamLimits[0].UserId.Should().Be("11111111111111111111111111111111");
+        config.UserStreamLimits[0].MaxStreams.Should().Be(1000);
+    }
+
+    [Fact]
+    public void ABlankUserLimitMessageFallsBackToTheDefault()
+    {
+        new PluginConfiguration { UserStreamLimitMessage = " " }.EffectiveUserStreamLimitMessage
+            .Should().Be(UserStreamLimit.DefaultMessage);
+        new PluginConfiguration { UserStreamLimitMessage = " Only one! " }.EffectiveUserStreamLimitMessage
+            .Should().Be("Only one!");
+    }
+
     [Fact]
     public void ReleasingAnUnknownKeyIsHarmless()
     {

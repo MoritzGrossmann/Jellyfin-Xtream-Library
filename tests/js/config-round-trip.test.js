@@ -80,6 +80,8 @@ function fixture() {
         SyncScheduleType: 'Daily',
         SyncDailyHour: 0,
         SyncDailyMinute: 30,
+        UserStreamLimits: [{ UserId: 'aaaabbbbccccddddeeeeffff00001111', MaxStreams: 2 }],
+        UserStreamLimitMessage: 'One stream each',
         EnableLiveTv: true,
         EnableNativeTuner: true,
         EnableEpg: false,
@@ -372,4 +374,42 @@ test('the native tuner hint says when the playlists are still published', async 
     page.elements.chkPublishLiveTvPlaylists.checked = false;
     cfg.updateTunerHint();
     assert.doesNotMatch(page.elements.tunerChoiceHint.innerHTML, /still on/);
+});
+
+test('limits per user are read from the drawn list, and a user left blank loses theirs', async () => {
+    // Once the user list is drawn, its fields are the limits. Blank or 0 means no limit, which is
+    // saved as no entry; an id with dashes in the stored config still finds its user.
+    const stored = Object.assign(fixture(), {
+        UserStreamLimits: [
+            { UserId: 'aaaabbbb-cccc-dddd-eeee-ffff00001111', MaxStreams: 2 },
+            { UserId: '99990000999900009999000099990000', MaxStreams: 4 },
+        ],
+    });
+    const { saved } = await roundTrip(stored, (cfg, page) => {
+        cfg.renderUserStreamLimits([
+            { Id: 'aaaabbbbccccddddeeeeffff00001111', Name: 'Alice' },
+            { Id: '99990000999900009999000099990000', Name: 'Bob' },
+            { Id: '12341234123412341234123412341234', Name: 'Carol' },
+        ]);
+        assert.match(page.elements.userStreamLimitsList.innerHTML, /data-user-id="aaaabbbbccccddddeeeeffff00001111" value="2"/);
+        assert.match(page.elements.userStreamLimitsList.innerHTML, /data-user-id="12341234123412341234123412341234" value=""/);
+
+        const field = (id, value) => ({ value, getAttribute: (a) => (a === 'data-user-id' ? id : null) });
+        page.elements.userStreamLimitsList.querySelectorAll = () => [
+            field('aaaabbbbccccddddeeeeffff00001111', '3'),
+            field('99990000999900009999000099990000', ''),
+            field('12341234123412341234123412341234', '1'),
+        ];
+    });
+
+    assert.deepStrictEqual(saved.UserStreamLimits, [
+        { UserId: 'aaaabbbbccccddddeeeeffff00001111', MaxStreams: 3 },
+        { UserId: '12341234123412341234123412341234', MaxStreams: 1 },
+    ]);
+});
+
+test('user names are escaped in the limits list', async () => {
+    const { cfg, page } = await roundTrip(fixture());
+    cfg.renderUserStreamLimits([{ Id: 'aaaabbbbccccddddeeeeffff00001111', Name: '<img src=x onerror=alert(1)>' }]);
+    assert.doesNotMatch(page.elements.userStreamLimitsList.innerHTML, /<img/);
 });

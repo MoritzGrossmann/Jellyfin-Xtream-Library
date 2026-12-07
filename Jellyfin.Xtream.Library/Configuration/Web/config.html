@@ -394,6 +394,26 @@
                         </div>
 
                         <div class="verticalSection">
+                            <h3 class="sectionTitle">Parallel streams per user</h3>
+                            <div class="fieldDescription" style="margin-bottom: 12px;">
+                                How many Xtream streams each Jellyfin user may play at the same time, across all providers.
+                                Empty or 0 means no limit of their own; the limit of each provider still applies.
+                                This only counts playback of Xtream content. It does not change how many devices a user may
+                                be signed in on, which stays a Jellyfin user setting.
+                            </div>
+                            <div id="userStreamLimitsList">
+                                <span style="opacity: 0.5;">Loading users...</span>
+                            </div>
+                            <div class="inputContainer" style="margin-top: 12px;">
+                                <label class="inputLabel inputLabelUnfocused" for="txtUserStreamLimitMessage">Message when a user's limit is reached</label>
+                                <input is="emby-input" type="text" id="txtUserStreamLimitMessage" name="UserStreamLimitMessage" />
+                                <div class="fieldDescription">
+                                    Shown to the user whose stream was refused. Leave empty for the default text.
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="verticalSection">
                             <h3 class="sectionTitle">Updates</h3>
                             <div class="checkboxContainer checkboxContainer-withDescription">
                                 <label class="emby-checkbox-label">

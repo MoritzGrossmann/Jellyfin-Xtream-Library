@@ -396,6 +396,13 @@ var XtreamLibraryConfig = (function () {
             document.getElementById('chkUseBetaChannel').checked = config.UseBetaChannel === true;
             document.getElementById('txtMetadataParallelism').value = config.MetadataParallelism || 3;
 
+            // Streams per user. The rows are drawn once the user list arrives; until then the
+            // stored limits are what a save writes back.
+            self.userStreamLimits = (config.UserStreamLimits || []).slice();
+            self.userStreamLimitsDrawn = false;
+            document.getElementById('txtUserStreamLimitMessage').value = config.UserStreamLimitMessage || '';
+            self.loadUserStreamLimits();
+
             // Schedule settings
             document.getElementById('selSyncScheduleType').value = config.SyncScheduleType || 'Interval';
             // ?? rather than ||: hour 0 is midnight, and || moved it to 03:00 on every save.
@@ -507,6 +514,10 @@ var XtreamLibraryConfig = (function () {
             config.EnableMetadataLookup = document.getElementById('chkEnableMetadataLookup').checked;
             config.UseBetaChannel = document.getElementById('chkUseBetaChannel').checked;
             config.MetadataParallelism = parseInt(document.getElementById('txtMetadataParallelism').value) || 3;
+
+            // Streams per user
+            config.UserStreamLimits = self.getUserStreamLimitsForSave();
+            config.UserStreamLimitMessage = document.getElementById('txtUserStreamLimitMessage').value.trim();
 
             // Schedule settings
             config.SyncScheduleType = document.getElementById('selSyncScheduleType').value;
@@ -2705,6 +2716,86 @@ var XtreamLibraryConfig = (function () {
         }).catch(function (err) {
             console.error('Failed to copy:', err);
         });
+    },
+
+    // Jellyfin returns ids without dashes, a hand-edited config may hold them with; compare both alike.
+    normalizeUserId: function (id) {
+        return String(id || '').replace(/-/g, '').toLowerCase();
+    },
+
+    // The Jellyfin users, each with a field for how many Xtream streams they may play at once.
+    loadUserStreamLimits: function () {
+        var self = this;
+        fetch(ApiClient.getUrl('Users'), {
+            method: 'GET',
+            headers: {
+                'Authorization': 'MediaBrowser Token=' + ApiClient.accessToken()
+            }
+        }).then(function (r) {
+            return r.ok ? r.json() : null;
+        }).then(function (users) {
+            if (users) self.renderUserStreamLimits(users);
+        }).catch(function (err) {
+            console.error('User list load error:', err);
+            var container = document.getElementById('userStreamLimitsList');
+            if (container) {
+                container.innerHTML = '<span style="opacity: 0.5;">Could not load the users. The saved limits are kept.</span>';
+            }
+        });
+    },
+
+    renderUserStreamLimits: function (users) {
+        var container = document.getElementById('userStreamLimitsList');
+        if (!container) return;
+
+        var limits = {};
+        var stored = this.userStreamLimits || [];
+        for (var i = 0; i < stored.length; i++) {
+            limits[this.normalizeUserId(stored[i].UserId)] = stored[i].MaxStreams;
+        }
+
+        var sorted = (users || []).slice().sort(function (a, b) {
+            return String(a.Name || '').localeCompare(String(b.Name || ''));
+        });
+
+        if (sorted.length === 0) {
+            container.innerHTML = '<span style="opacity: 0.5;">No users found.</span>';
+            return;
+        }
+
+        var html = '<table class="dashboard-history-table"><thead><tr><th>User</th><th>Maximum parallel streams</th></tr></thead><tbody>';
+        for (var j = 0; j < sorted.length; j++) {
+            var id = this.normalizeUserId(sorted[j].Id);
+            var value = limits[id] > 0 ? limits[id] : '';
+            html += '<tr><td>' + this.escapeHtml(sorted[j].Name || id) + '</td>'
+                + '<td><div class="inputContainer" style="margin: 0; max-width: 10em;"><input is="emby-input" type="number" min="0" max="1000" step="1" placeholder="no limit"'
+                + ' data-user-id="' + this.escapeHtml(id) + '" value="' + value + '" /></div></td></tr>';
+        }
+
+        html += '</tbody></table>';
+        container.innerHTML = html;
+        this.userStreamLimitsDrawn = true;
+    },
+
+    // What the page saves as UserStreamLimits: the drawn fields when there are any, otherwise the
+    // stored list unchanged, so a user list that failed to load does not wipe every limit. A stored
+    // limit for a user who is not listed (deleted since) is dropped once the list is drawn.
+    getUserStreamLimitsForSave: function () {
+        if (!this.userStreamLimitsDrawn) {
+            return (this.userStreamLimits || []).slice();
+        }
+
+        var container = document.getElementById('userStreamLimitsList');
+        var inputs = container ? container.querySelectorAll('input[data-user-id]') : [];
+        var result = [];
+        for (var i = 0; i < inputs.length; i++) {
+            var max = parseInt(inputs[i].value, 10);
+            if (!Number.isNaN(max) && max > 0) {
+                result.push({ UserId: inputs[i].getAttribute('data-user-id'), MaxStreams: Math.min(max, 1000) });
+            }
+        }
+
+        return result;
     },
 
     // Who is streaming through which provider right now.

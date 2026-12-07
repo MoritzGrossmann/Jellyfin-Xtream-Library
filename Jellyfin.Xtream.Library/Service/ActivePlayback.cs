@@ -29,6 +29,8 @@ namespace Jellyfin.Xtream.Library.Service;
 /// <param name="StartedUtc">When the stream was registered.</param>
 /// <param name="ItemId">Id of the item playing, so a late stop report for the previous item
 /// does not free the slot of the next one.</param>
+/// <param name="UserId">Id of the Jellyfin user watching, for the limit per user. Empty when
+/// unknown, which no user limit counts.</param>
 public sealed record ActivePlayback(
     string Key,
     int ProviderIndex,
@@ -37,4 +39,5 @@ public sealed record ActivePlayback(
     string ClientName,
     string ItemName,
     DateTime StartedUtc,
-    string ItemId = "");
+    string ItemId = "",
+    Guid UserId = default);
