@@ -122,7 +122,8 @@ jobs:
             --source-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/jellyfin-xtream-library_${VERSION}.zip" \
             --changelog "$(cat changelog.txt)" \
             --csproj src/Jellyfin.Xtream.Library/Jellyfin.Xtream.Library.csproj \
-            --owner "${GITHUB_REPOSITORY_OWNER}"
+            --owner "${GITHUB_REPOSITORY_OWNER}" \
+            --image-url "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/images/logo-16x9.png"
           touch pages/.nojekyll
 
       - name: Commit and push

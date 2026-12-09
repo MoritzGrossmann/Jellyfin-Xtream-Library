@@ -41,6 +41,7 @@ def main():
     p.add_argument("--changelog", required=True)
     p.add_argument("--csproj", required=True)
     p.add_argument("--owner", required=True)
+    p.add_argument("--image-url", default="", help="catalog picture; set on the plugin whether or not it already exists")
     a = p.parse_args()
 
     if not re.fullmatch(r"\d+\.\d+\.\d+\.\d+", a.version):
@@ -66,6 +67,11 @@ def main():
             "versions": [],
         }
         manifest.append(plugin)
+
+    # Jellyfin shows this in the catalog and keeps a copy when the plugin is installed. Set it on
+    # every run, so a manifest written before the picture existed gets it with the next release.
+    if a.image_url:
+        plugin["imageUrl"] = a.image_url
 
     entry = {
         "version": a.version,
