@@ -8,6 +8,14 @@
         "category": "General",
         "versions": [
             {
+                "version": "2.0.29.3",
+                "changelog": "Plugin image in the Jellyfin catalog\n\nThe plugin now has a picture in the Jellyfin plugin catalog and on its installed-plugin page. Nothing changes in how the plugin works.",
+                "targetAbi": "12.0.0.0",
+                "sourceUrl": "https://github.com/MoritzGrossmann/Jellyfin-Xtream-Library/releases/download/v2.0.29.3/jellyfin-xtream-library_2.0.29.3.zip",
+                "checksum": "3C8F346A263E975E5F61326C4D87A92F",
+                "timestamp": "2026-12-09T12:31:00Z"
+            },
+            {
                 "version": "2.0.29.2",
                 "changelog": "Webhook: stream-ended message shows available streams\n\nThe \"Stream ended\" webhook message now says how many of the provider's streams are available again, e.g. \"(2/3 streams available)\", matching the stream-started message.",
                 "targetAbi": "12.0.0.0",
@@ -63,6 +71,7 @@
                 "checksum": "E3C7B85FF17D7608F952F7BFB88D97CA",
                 "timestamp": "2026-11-13T16:04:58Z"
             }
-        ]
+        ],
+        "imageUrl": "https://raw.githubusercontent.com/MoritzGrossmann/Jellyfin-Xtream-Library/main/images/logo-16x9.png"
     }
 ]
