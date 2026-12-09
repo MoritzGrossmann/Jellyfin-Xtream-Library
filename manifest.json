@@ -8,6 +8,14 @@
         "category": "General",
         "versions": [
             {
+                "version": "2.0.29.2",
+                "changelog": "Webhook: stream-ended message shows available streams\n\nThe \"Stream ended\" webhook message now says how many of the provider's streams are available again, e.g. \"(2/3 streams available)\", matching the stream-started message.",
+                "targetAbi": "12.0.0.0",
+                "sourceUrl": "https://github.com/MoritzGrossmann/Jellyfin-Xtream-Library/releases/download/v2.0.29.2/jellyfin-xtream-library_2.0.29.2.zip",
+                "checksum": "1DFD1BEE45F9F152EB21A27B0048A2ED",
+                "timestamp": "2026-12-09T12:12:51Z"
+            },
+            {
                 "version": "2.0.29.1",
                 "changelog": "Parallel stream limit per user\n\nNew: set how many Xtream streams each Jellyfin user may play at the same time, under Settings > General > \"Parallel streams per user\". The limit counts the user's streams across all providers and is checked before a stream opens and again when it starts. A user over their limit sees a message you can set yourself. Empty or 0 means no limit for that user; each provider's own limit still applies.\n\nThis does not change how many devices a user may be signed in on, which stays a Jellyfin user setting.\n\nThe \"stream limit reached\" webhook also fires when a user's own limit refuses a stream.",
                 "targetAbi": "12.0.0.0",
