@@ -203,10 +203,19 @@ public sealed class WebhookService : IHostedService
     {
         string S(string key) => d.TryGetValue(key, out var v) ? Convert.ToString(v, CultureInfo.InvariantCulture) ?? string.Empty : string.Empty;
         string Streams() => $"{S("ActiveStreams")}/{S("MaxConnections")}";
+
+        // The stream has already been released when this event is built, so ActiveStreams is what is left.
+        string Free()
+        {
+            int.TryParse(S("ActiveStreams"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int active);
+            int.TryParse(S("MaxConnections"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int max);
+            return $"{Math.Max(0, max - active)}/{max}";
+        }
+
         return eventName switch
         {
             WebhookEvents.StreamStarted => ("Stream started", $"{S("UserName")} started {S("ItemName")} on {S("ProviderName")} ({Streams()} streams in use)", 3066993),
-            WebhookEvents.StreamStopped => ("Stream ended", $"{S("UserName")} stopped {S("ItemName")} on {S("ProviderName")}", 9807270),
+            WebhookEvents.StreamStopped => ("Stream ended", $"{S("UserName")} stopped {S("ItemName")} on {S("ProviderName")} ({Free()} streams available)", 9807270),
             WebhookEvents.StreamLimitReached => ("All streams in use", $"{S("UserName")} tried to play {S("ItemName")}, but all {S("MaxConnections")} streams of {S("ProviderName")} are in use", 15105570),
             WebhookEvents.SyncStarted => ("Library sync started", $"Syncing {S("ProviderCount")} provider(s)", 3447003),
             WebhookEvents.SyncCompleted => SyncSummary(d, S),
