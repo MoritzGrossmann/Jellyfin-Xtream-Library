@@ -103,6 +103,29 @@ public class PluginConfiguration : BasePluginConfiguration
     public int SyncDailyMinute { get; set; }
 
     // =====================
+    // Global: Streams per user
+    // =====================
+
+    /// <summary>
+    /// Gets or sets how many Xtream streams each Jellyfin user may play at once, across all
+    /// providers. Users without an entry, or with 0, have no limit of their own; the provider's
+    /// <see cref="ProviderConfig.MaxConnections"/> still applies. Logins are not affected.
+    /// </summary>
+    public List<UserStreamLimit> UserStreamLimits { get; set; } = new();
+
+    /// <summary>
+    /// Gets or sets the message shown when a user's own limit is reached.
+    /// Blank means <see cref="UserStreamLimit.DefaultMessage"/>.
+    /// </summary>
+    public string UserStreamLimitMessage { get; set; } = UserStreamLimit.DefaultMessage;
+
+    /// <summary>
+    /// Gets <see cref="UserStreamLimitMessage"/>, or the default when it is blank.
+    /// </summary>
+    public string EffectiveUserStreamLimitMessage
+        => string.IsNullOrWhiteSpace(UserStreamLimitMessage) ? UserStreamLimit.DefaultMessage : UserStreamLimitMessage.Trim();
+
+    // =====================
     // Global: Updates
     // =====================
 
@@ -517,6 +540,31 @@ public class PluginConfiguration : BasePluginConfiguration
         Providers.FirstOrDefault(p => !string.IsNullOrEmpty(p.BaseUrl));
 
     /// <summary>
+    /// Gets the number of streams a user may play at once.
+    /// </summary>
+    /// <param name="userId">The Jellyfin user's id.</param>
+    /// <returns>The user's limit, or 0 when the user has none.</returns>
+    public int GetUserStreamLimit(Guid userId)
+    {
+        if (userId == Guid.Empty || UserStreamLimits is null)
+        {
+            return 0;
+        }
+
+        foreach (var entry in UserStreamLimits)
+        {
+            if (entry is not null
+                && Guid.TryParse(entry.UserId, out var id)
+                && id == userId)
+            {
+                return Math.Max(entry.MaxStreams, 0);
+            }
+        }
+
+        return 0;
+    }
+
+    /// <summary>
     /// Returns true when an upgrade-time migration should flip
     /// <see cref="LiveChannelMode"/> from the default IncludeAll to Custom because
     /// the user already has Live TV selection state from before the mode flag existed.
@@ -554,6 +602,19 @@ public class PluginConfiguration : BasePluginConfiguration
         // Global: daily schedule
         SyncDailyHour = Math.Clamp(SyncDailyHour, 0, 23);
         SyncDailyMinute = Math.Clamp(SyncDailyMinute, 0, 59);
+
+        // Global: streams per user. One entry per user, a parseable id, and a limit in range;
+        // an entry with no limit says nothing and is dropped.
+        var seenUsers = new HashSet<Guid>();
+        UserStreamLimits = (UserStreamLimits ?? new())
+            .Where(l => l is not null && Guid.TryParse(l.UserId, out var id) && id != Guid.Empty)
+            .Select(l => new UserStreamLimit
+            {
+                UserId = Guid.Parse(l.UserId).ToString("N", System.Globalization.CultureInfo.InvariantCulture),
+                MaxStreams = Math.Clamp(l.MaxStreams, 0, 1000),
+            })
+            .Where(l => l.MaxStreams > 0 && seenUsers.Add(Guid.Parse(l.UserId)))
+            .ToList();
 
         // Per-provider validation
         foreach (var provider in Providers)

@@ -29,7 +29,8 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Xtream.Library.Api;
 
 /// <summary>
-/// Refuses a playback request when the item's provider has no free stream left.
+/// Refuses a playback request when the item's provider has no free stream left, or the user
+/// already plays as many Xtream streams as they may.
 /// <para>
 /// A client asks Jellyfin for the playback info before it opens the stream. Refusing there
 /// works even when the provider itself rejects a connection over its limit, in which case the
@@ -107,24 +108,26 @@ public sealed class StreamLimitFilter : IAsyncActionFilter
         }
 
         var session = FindSession(context);
-        var provider = _tracker.FindFullProvider(item, session?.Id);
-        if (provider is null)
+        var userId = Guid.TryParse(context.HttpContext.User.FindFirst("Jellyfin-UserId")?.Value, out var parsed)
+            ? parsed
+            : session?.UserId ?? Guid.Empty;
+        var refusal = _tracker.FindRefusal(item, session?.Id, userId);
+        if (refusal is null)
         {
             return null;
         }
 
         _logger.LogWarning(
-            "Provider {Provider} is at its limit of {Max} streams; refusing playback of {Item} for {User}",
-            provider.Name,
-            provider.MaxConnections,
+            "{Reason}; refusing playback of {Item} for {User}",
+            refusal.Reason,
             item.Name,
             session?.UserName ?? "?");
 
-        _tracker.PublishLimitReached(item, session, provider);
+        _tracker.PublishLimitReached(item, session, refusal);
 
         if (session is not null)
         {
-            await _tracker.NotifyAsync(session.Id, provider).ConfigureAwait(false);
+            await _tracker.NotifyAsync(session.Id, refusal).ConfigureAwait(false);
         }
 
         return new OkObjectResult(new PlaybackInfoResponse { ErrorCode = PlaybackErrorCode.NotAllowed });
