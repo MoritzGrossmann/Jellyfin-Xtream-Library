@@ -32,10 +32,10 @@ const ids = (list) => list.map((c) => c.CategoryId);
 test('effectiveCategories follows the rules the sync uses', async (t) => {
     const config = loadConfig();
 
-    await t.test('Include with nothing ticked lists every category', () => {
+    await t.test('Include with nothing ticked lists nothing, although the sync would take every category', () => {
         assert.deepStrictEqual(
             ids(config.effectiveCategories(categories, { folderMode: 'Single', mode: 'Include', ids: [] })),
-            [1, 2, 3]);
+            []);
     });
 
     await t.test('Include lists the ticked ones', () => {
@@ -50,10 +50,10 @@ test('effectiveCategories follows the rules the sync uses', async (t) => {
             [1, 3]);
     });
 
-    await t.test('Exclude with nothing ticked excludes nothing', () => {
+    await t.test('Exclude with nothing ticked lists nothing as well: nothing was selected', () => {
         assert.deepStrictEqual(
             ids(config.effectiveCategories(categories, { folderMode: 'Single', mode: 'Exclude', ids: [] })),
-            [1, 2, 3]);
+            []);
     });
 
     await t.test('Multiple folders lists exactly the assigned categories, and none when none are', () => {

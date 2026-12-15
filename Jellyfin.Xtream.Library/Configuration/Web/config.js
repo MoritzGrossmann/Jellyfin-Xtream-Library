@@ -2252,10 +2252,13 @@ var XtreamLibraryConfig = (function () {
         return { 'Authorization': 'MediaBrowser Token=' + ApiClient.accessToken() };
     },
 
-    // Which categories the Movies / Series tab currently syncs, as the sync itself reads them.
-    //   Multiple folders: exactly the categories assigned to a folder (none assigned = none).
-    //   Otherwise nothing ticked = every category, Include = the ticked ones, Exclude = all but those.
-    // Pure on purpose, so the rule can be tested without a page.
+    // Which categories the Movies / Series tab has selected, which are the ones listed here.
+    //   Multiple folders: exactly the categories assigned to a folder.
+    //   Include: the ticked ones. Exclude: all but the ticked ones, since there the ticks are the
+    //   ones left out and what is selected is the rest.
+    // Nothing ticked lists nothing, even though the sync reads that as "every category": a list of
+    // the provider's whole catalogue is not what this tab is for. Pure on purpose, so the rule can
+    // be tested without a page.
     effectiveCategories: function (categories, selection) {
         var list = categories || [];
         var ids = (selection && selection.ids) || [];
@@ -2265,7 +2268,7 @@ var XtreamLibraryConfig = (function () {
             return list.filter(has);
         }
         if (ids.length === 0) {
-            return list.slice();
+            return [];
         }
 
         return selection && selection.mode === 'Exclude'
@@ -2666,9 +2669,13 @@ var XtreamLibraryConfig = (function () {
         // The value assignment above did not fire change; draw the icons for it.
         self.renderVodProviderOptions();
 
-        self.categoryMappingStatusText = anyLoaded
-            ? total + ' categor' + (total === 1 ? 'y' : 'ies') + ' synced for this provider.'
-            : 'No categories loaded yet. They load from the provider; if this stays empty, check its credentials on the Provider tab.';
+        if (!anyLoaded) {
+            self.categoryMappingStatusText = 'No categories loaded yet. They load from the provider; if this stays empty, check its credentials on the Provider tab.';
+        } else if (total === 0) {
+            self.categoryMappingStatusText = 'No categories selected. Tick the categories you want on the Movies and Series tabs; they then appear here.';
+        } else {
+            self.categoryMappingStatusText = total + ' selected categor' + (total === 1 ? 'y' : 'ies') + ' for this provider.';
+        }
         if (status) status.textContent = self.categoryMappingStatusText;
 
         self.applyCategoryMappingFilter();
