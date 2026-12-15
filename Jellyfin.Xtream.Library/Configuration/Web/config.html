@@ -204,6 +204,80 @@
             flex: 1;
             max-width: 300px;
         }
+        .xtream-vodprovider {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 10px 12px;
+            padding: 10px 12px;
+            margin-bottom: 10px;
+            border: 1px solid rgba(255,255,255,0.15);
+            border-radius: 6px;
+        }
+        .vp-icon, .cm-vp-icon {
+            width: 48px;
+            height: 48px;
+            flex: 0 0 48px;
+            object-fit: contain;
+            border-radius: 6px;
+            background: rgba(255,255,255,0.06);
+        }
+        .cm-vp-icon {
+            width: 32px;
+            height: 32px;
+            flex-basis: 32px;
+        }
+        .vp-icon-empty {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.7em;
+            opacity: 0.5;
+        }
+        .cm-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 12px;
+        }
+        .cm-row {
+            padding: 10px 12px;
+            margin-bottom: 8px;
+            border: 1px solid rgba(255,255,255,0.12);
+            border-radius: 6px;
+        }
+        .cm-title {
+            margin-bottom: 6px;
+        }
+        .cm-id {
+            opacity: 0.5;
+            font-size: 0.85em;
+        }
+        .cm-badge {
+            font-size: 0.75em;
+            padding: 1px 8px;
+            border-radius: 10px;
+            background: rgba(255,255,255,0.1);
+        }
+        .cm-fields {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+            gap: 8px 12px;
+            align-items: end;
+        }
+        .cm-fields .inputContainer {
+            margin: 0;
+        }
+        .cm-provider-cell {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .cm-provider-cell .selectContainer {
+            flex: 1;
+            margin: 0;
+        }
         .provider-enabled-badge {
             font-size: 0.8em;
             padding: 2px 8px;
@@ -233,6 +307,7 @@
                         <button type="button" class="xtream-tab" data-tab="provider" role="tab" aria-selected="false" aria-controls="tab-provider">Provider</button>
                         <button type="button" class="xtream-tab" data-tab="movies" role="tab" aria-selected="false" aria-controls="tab-movies">Movies</button>
                         <button type="button" class="xtream-tab" data-tab="series" role="tab" aria-selected="false" aria-controls="tab-series">Series</button>
+                        <button type="button" class="xtream-tab" data-tab="categorymapping" role="tab" aria-selected="false" aria-controls="tab-categorymapping">Category Mapping</button>
                         <button type="button" class="xtream-tab" data-tab="livetv" role="tab" aria-selected="false" aria-controls="tab-livetv">Live TV</button>
                         <button type="button" class="xtream-tab" data-tab="webhooks" role="tab" aria-selected="false" aria-controls="tab-webhooks">Webhooks</button>
                         <button type="button" class="xtream-tab" data-tab="general" role="tab" aria-selected="false" aria-controls="tab-general">General</button>
@@ -499,18 +574,18 @@
                             <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused" for="txtBaseUrl">Base URL</label>
                                 <input is="emby-input" type="text" id="txtBaseUrl" name="BaseUrl"
-                                       placeholder="http://provider.com:8000" required />
+                                       placeholder="http://provider.com:8000" />
                                 <div class="fieldDescription">
                                     The base URL of your Xtream provider (including protocol and port, no trailing slash).
                                 </div>
                             </div>
                             <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused" for="txtUsername">Username</label>
-                                <input is="emby-input" type="text" id="txtUsername" name="Username" required />
+                                <input is="emby-input" type="text" id="txtUsername" name="Username" />
                             </div>
                             <div class="inputContainer">
                                 <label class="inputLabel inputLabelUnfocused" for="txtPassword">Password</label>
-                                <input is="emby-input" type="password" id="txtPassword" name="Password" required />
+                                <input is="emby-input" type="password" id="txtPassword" name="Password" />
                             </div>
                             <div>
                                 <button is="emby-button" type="button" id="btnTestConnection" class="raised button-submit">
@@ -998,6 +1073,43 @@
                                     Categories not assigned to any folder will sync to the root Series folder.
                                 </div>
                             </div>
+                        </div>
+                    </div>
+
+                    <!-- Category Mapping Tab -->
+                    <div id="tab-categorymapping" class="xtream-tab-content" role="tabpanel" aria-labelledby="categorymapping">
+                        <div class="verticalSection">
+                            <h3 class="sectionTitle">VoD Providers</h3>
+                            <div class="fieldDescription" style="margin-bottom: 12px;">
+                                The streaming services your categories come from, such as Netflix or Joyn. Give each a name and an icon
+                                (PNG, JPEG, GIF or WebP, up to 512 KB). The list is shared by all providers above. An icon is uploaded as soon
+                                as you pick it; the names and the assignments below are kept when you click <strong>Save</strong> at the bottom, where an entry without a name is dropped.
+                            </div>
+                            <div id="vodProviderList"></div>
+                            <button is="emby-button" type="button" class="raised" id="btnAddVodProvider">
+                                <span>Add VoD provider</span>
+                            </button>
+                        </div>
+
+                        <div class="verticalSection" style="margin-top: 24px;">
+                            <h3 class="sectionTitle">Categories</h3>
+                            <div class="fieldDescription" style="margin-bottom: 12px;">
+                                The movie and series categories that are synced for the provider selected above, according to the Movies
+                                and Series tabs. Record where each one comes from. These notes are only stored for now; the sync does not use them yet.
+                            </div>
+                            <div class="cm-toolbar">
+                                <div class="inputContainer" style="margin: 0; flex: 1; min-width: 200px;">
+                                    <input is="emby-input" type="text" id="txtCategoryMappingSearch" placeholder="Filter categories"/>
+                                </div>
+                                <div class="selectContainer" style="margin: 0; min-width: 180px;">
+                                    <select is="emby-select" id="selBulkVodProvider"></select>
+                                </div>
+                                <button is="emby-button" type="button" class="raised" id="btnApplyBulkVodProvider">
+                                    <span>Assign to shown categories</span>
+                                </button>
+                            </div>
+                            <div id="categoryMappingStatus" class="fieldDescription" style="margin-bottom: 8px;"></div>
+                            <div id="categoryMappingList"></div>
                         </div>
                     </div>
 

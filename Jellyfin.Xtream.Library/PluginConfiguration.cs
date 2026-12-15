@@ -70,6 +70,13 @@ public class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     public List<WebhookConfig> Webhooks { get; set; } = new();
 
+    /// <summary>
+    /// Gets or sets the streaming services (Netflix, Joyn, ...) a category can be assigned to on the
+    /// Category Mapping tab. Shared by all Xtream providers; each one stores which service a category
+    /// belongs to in <see cref="ProviderConfig.CategoryMappings"/>.
+    /// </summary>
+    public List<VodProviderConfig> VodProviders { get; set; } = new();
+
     // =====================
     // Global: Schedule
     // =====================

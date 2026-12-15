@@ -244,6 +244,9 @@ words, since they could reproduce it and we could not.
 | `/XtreamLibrary/ChannelLogo/{streamId}` | GET | Serve a local-path channel override logo |
 | `/XtreamLibrary/Streams/Vod` | GET | Fetch movies in a VOD category (`?categoryId=&providerIndex=`) |
 | `/XtreamLibrary/Series/List` | GET | Fetch series in a Series category (`?categoryId=&providerIndex=`) |
+| `/XtreamLibrary/VodProviderIcon/{id}` | GET | Serve the icon of a VoD provider (Category Mapping tab); anonymous, since an `<img>` cannot send the token |
+| `/XtreamLibrary/VodProviderIcon/{id}` | POST | Upload an icon, the raw image as body (PNG/JPEG/GIF/WebP by content, max 512 KB, no SVG) |
+| `/XtreamLibrary/VodProviderIcon/{id}` | DELETE | Remove an icon |
 | `/XtreamLibrary/ActiveStreams` | GET | Streams playing per provider, with the provider's `MaxConnections` |
 | `/XtreamLibrary/RetryFailed` | POST | Retry failed items from last sync |
 | `/XtreamLibrary/CleanMovies` | POST | Delete all Movies library content |

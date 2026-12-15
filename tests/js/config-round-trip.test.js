@@ -306,7 +306,8 @@ test('the provider picker shows only on the tabs that belong to one provider', a
 
 test('the dashboard asks for a provider only while none is set up', async () => {
     const empty = fixture();
-    empty.Providers = [Object.assign(empty.Providers[0], { BaseUrl: '' })];
+    // Empty means all three connection fields: a provider with only some of them is refused on save.
+    empty.Providers = [Object.assign(empty.Providers[0], { BaseUrl: '', Username: '', Password: '' })];
     const { page } = await roundTrip(empty);
     assert.strictEqual(page.elements.emptyStateCard.style.display, '');
 

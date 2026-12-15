@@ -14,6 +14,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 using System;
+using System.Collections.Generic;
 
 namespace Jellyfin.Xtream.Library;
 
@@ -157,6 +158,13 @@ public class ProviderConfig
     /// Empty array means no per-series exclusions (sync every series in the selected categories).
     /// </summary>
     public int[] ExcludedSeriesIds { get; set; } = Array.Empty<int>();
+
+    /// <summary>
+    /// Gets or sets the notes kept per category on the Category Mapping tab: which streaming
+    /// service it comes from, country, language, tags. One entry per movie or series category;
+    /// categories without notes have none. The sync does not read them yet.
+    /// </summary>
+    public List<CategoryMapping> CategoryMappings { get; set; } = new();
 
     /// <summary>
     /// Gets or sets a value indicating whether to skip series that already have STRM files.

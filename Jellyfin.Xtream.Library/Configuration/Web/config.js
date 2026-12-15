@@ -101,6 +101,7 @@ var XtreamLibraryConfig = (function () {
             TimeoutSeconds: 300,
             MaxConnections: 0,
             MaxConnectionsMessage: '',
+            CategoryMappings: [],
         };
     },
 
@@ -241,6 +242,13 @@ var XtreamLibraryConfig = (function () {
         var seriesStatus = document.getElementById('seriesCategoryLoadStatus');
         if (seriesStatus) seriesStatus.innerHTML = '';
 
+        // The Category Mapping rows belong to the provider that was shown. They must go before
+        // anything else can read them: the next updateActiveProviderFromUI would write them onto
+        // this provider. They are drawn again once its categories have loaded.
+        var mappingList = document.getElementById('categoryMappingList');
+        if (mappingList) mappingList.innerHTML = '';
+        self.renderCategoryMappings();
+
         // Auto-load categories if credentials are configured
         if (p.BaseUrl && p.Username) {
             self.loadVodCategories();
@@ -336,9 +344,14 @@ var XtreamLibraryConfig = (function () {
         p.GroupMoviesByTmdbId = document.getElementById('chkGroupMoviesByTmdbId').checked;
         p.DispatcharrApiUser = document.getElementById('txtDispatcharrApiUser').value.trim();
         p.DispatcharrApiPass = document.getElementById('txtDispatcharrApiPass').value.trim();
+
+        // The Category Mapping rows, if they are on the page. Nothing is touched while they are
+        // not drawn, so a save made before the categories loaded keeps what was stored.
+        this.syncCategoryMappingsFromUI();
     },
 
-    providerTabs: ['provider', 'movies', 'series'],
+    // Category Mapping lists the categories of the provider picked in the bar, so it needs the bar.
+    providerTabs: ['provider', 'movies', 'series', 'categorymapping'],
 
     // Tab switching
     switchTab: function (tabName) {
@@ -365,6 +378,12 @@ var XtreamLibraryConfig = (function () {
         if (tabName === 'dashboard') {
             this.loadDashboard();
         }
+
+        // Redrawn on every visit: the category selection on the Movies and Series tabs may have
+        // changed since the list was last built.
+        if (tabName === 'categorymapping') {
+            this.renderCategoryMappings();
+        }
     },
 
     loadConfig: function () {
@@ -372,6 +391,16 @@ var XtreamLibraryConfig = (function () {
         const self = this;
 
         ApiClient.getPluginConfiguration(this.pluginUniqueId).then(function (config) {
+            // The streaming services come first: the provider's category rows draw their dropdowns from them.
+            self.vodProviders = (config.VodProviders || []).map(function (v) {
+                return { Id: v.Id, Name: v.Name || '', IconVersion: v.IconVersion || 0 };
+            });
+            self.savedVodProviderIcons = {};
+            self.vodProviders.forEach(function (v) {
+                if (v.IconVersion > 0) self.savedVodProviderIcons[v.Id] = v.IconVersion;
+            });
+            self.renderVodProviders();
+
             // Load providers — migration produces at least one entry on first load
             if (config.Providers && config.Providers.length > 0) {
                 self.providers = config.Providers;
@@ -487,6 +516,25 @@ var XtreamLibraryConfig = (function () {
         // Flush current UI state into providers array before saving
         self.updateActiveProviderFromUI();
 
+        // URL, username and password belong together. All three empty is allowed (no provider yet,
+        // which is how the page starts and how the other tabs can be used); a partly filled one is
+        // not, since it can never sync. The fields used to be `required`, which blocked every save
+        // without a provider and, from another tab, did so without a word.
+        var incomplete = self.findIncompleteProvider();
+        if (incomplete !== -1) {
+            var incompleteLabel = self.providers[incomplete].Name || ('Provider ' + (incomplete + 1));
+            if (incomplete !== self.activeProviderIndex) {
+                self.renderProviderSelector();
+                self.loadProviderIntoUI(incomplete);
+            }
+            self.switchTab('provider');
+            Dashboard.alert(
+                incompleteLabel + ': base URL, username and password belong together.\n\n' +
+                'Fill in all three, or clear all three to save without a provider.\n\n' +
+                'Nothing has been saved.');
+            return;
+        }
+
         // Refuse a Multiple folder mode config that assigns no categories to any folder. Nothing
         // would sync, and before GitHub #78 it did the opposite and ingested the provider's whole
         // catalogue into the library root. Either way the user did not ask for it, so say so here
@@ -504,6 +552,15 @@ var XtreamLibraryConfig = (function () {
         Dashboard.showLoadingMsg();
 
         ApiClient.getPluginConfiguration(this.pluginUniqueId).then(function (config) {
+            // Streaming services. One without a name cannot be told apart in a dropdown, so it is
+            // not kept. Categories that pointed at a service that is gone become unassigned.
+            var vodProviders = self.readVodProviders().filter(function (v) { return v.Name; });
+            var vodProviderIds = vodProviders.map(function (v) { return v.Id; });
+            self.providers.forEach(function (prov) {
+                prov.CategoryMappings = self.mergeCategoryMappings(prov.CategoryMappings, [], vodProviderIds);
+            });
+            config.VodProviders = vodProviders;
+
             // Write providers array
             config.Providers = self.providers;
             config.Webhooks = self.readWebhooks();
@@ -564,10 +621,30 @@ var XtreamLibraryConfig = (function () {
             config.CatchupTimeShiftMinutes = isNaN(catchupShift) ? 0 : catchupShift;
 
             ApiClient.updatePluginConfiguration(self.pluginUniqueId, config).then(function () {
+                // Only now are icons that were removed unused for good.
+                self.deleteUnusedVodProviderIcons(vodProviders);
+                self.vodProviders = vodProviders;
+                self.renderVodProviders();
+                self.renderCategoryMappings();
                 self.updateEmptyState();
                 Dashboard.processPluginConfigurationUpdateResult();
             });
         });
+    },
+
+    // The index of the first provider that has some, but not all, of base URL, username and password,
+    // or -1. A provider with none of them is an empty slot, not a mistake.
+    findIncompleteProvider: function () {
+        for (var i = 0; i < this.providers.length; i++) {
+            var p = this.providers[i];
+            if (!p) continue;
+            var filled = [p.BaseUrl, p.Username, p.Password].filter(function (v) {
+                return v && String(v).trim() !== '';
+            }).length;
+            if (filled > 0 && filled < 3) return i;
+        }
+
+        return -1;
     },
 
     // Parse folder mappings string into array of folder definitions
@@ -1401,6 +1478,7 @@ var XtreamLibraryConfig = (function () {
                 document.getElementById('vodMultiFolderSection').style.display = 'block';
             }
             statusSpan.innerHTML = '<span style="color: green;">Loaded ' + self.vodCategories.length + ' categories</span>';
+            self.renderCategoryMappings();
         }).catch(function (error) {
             if (generation !== self.categoryLoadGeneration) {
                 return;
@@ -1439,6 +1517,7 @@ var XtreamLibraryConfig = (function () {
                 document.getElementById('seriesMultiFolderSection').style.display = 'block';
             }
             statusSpan.innerHTML = '<span style="color: green;">Loaded ' + self.seriesCategories.length + ' categories</span>';
+            self.renderCategoryMappings();
         }).catch(function (error) {
             if (generation !== self.categoryLoadGeneration) {
                 return;
@@ -2133,6 +2212,507 @@ var XtreamLibraryConfig = (function () {
             .replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;')
             .replace(/'/g, '&#39;');
+    },
+
+    // =====================
+    // Category Mapping
+    // =====================
+
+    // The streaming services a category can be assigned to. Not per provider: the same service shows
+    // up on several accounts. savedVodProviderIcons maps id to icon version as the server last
+    // stored it, so a save can tell which icon files are now unused.
+    vodProviders: [],
+    savedVodProviderIcons: {},
+    maxIconBytes: 512 * 1024,
+
+    categoryMappingTypes: [
+        { type: 'vod', contentType: 'Movie', label: 'Movies' },
+        { type: 'series', contentType: 'Series', label: 'Series' }
+    ],
+
+    // 32 lowercase hex digits, the form the server accepts as an id (it names the icon file).
+    newVodProviderId: function () {
+        var bytes = new Uint8Array(16);
+        if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+            crypto.getRandomValues(bytes);
+        } else {
+            for (var i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+        }
+
+        return Array.prototype.map.call(bytes, function (b) {
+            return ('0' + b.toString(16)).slice(-2);
+        }).join('');
+    },
+
+    vodProviderIconUrl: function (provider) {
+        return ApiClient.getUrl('XtreamLibrary/VodProviderIcon/' + provider.Id) + '?v=' + provider.IconVersion;
+    },
+
+    vodProviderAuthHeader: function () {
+        return { 'Authorization': 'MediaBrowser Token=' + ApiClient.accessToken() };
+    },
+
+    // Which categories the Movies / Series tab currently syncs, as the sync itself reads them.
+    //   Multiple folders: exactly the categories assigned to a folder (none assigned = none).
+    //   Otherwise nothing ticked = every category, Include = the ticked ones, Exclude = all but those.
+    // Pure on purpose, so the rule can be tested without a page.
+    effectiveCategories: function (categories, selection) {
+        var list = categories || [];
+        var ids = (selection && selection.ids) || [];
+        var has = function (c) { return ids.indexOf(c.CategoryId) !== -1; };
+
+        if (selection && selection.folderMode === 'Multiple') {
+            return list.filter(has);
+        }
+        if (ids.length === 0) {
+            return list.slice();
+        }
+
+        return selection && selection.mode === 'Exclude'
+            ? list.filter(function (c) { return !has(c); })
+            : list.filter(has);
+    },
+
+    // The selection the page shows right now for 'vod' or 'series', unsaved ticks included. This
+    // mirrors what updateActiveProviderFromUI writes, without writing it.
+    getCategorySelection: function (type) {
+        var vod = type === 'vod';
+        var folderModeEl = document.getElementById(vod ? 'selMovieFolderMode' : 'selSeriesFolderMode');
+        var modeEl = document.getElementById(vod ? 'selMovieCategoriesMode' : 'selSeriesCategoriesMode');
+        var folderMode = folderModeEl ? folderModeEl.value : 'Single';
+        var ids;
+
+        if (folderMode === 'Multiple') {
+            this.updateFolderDefinitionsFromUI(type);
+            ids = this.getAllCategoryIdsFromFolders(type);
+        } else {
+            ids = this.getContentCategoryIdsForSave(type);
+        }
+
+        return { folderMode: folderMode, mode: modeEl ? modeEl.value : 'Include', ids: ids };
+    },
+
+    // Merges the rows read from the page into the stored mappings. Pure.
+    //   - A row replaces the stored entry for the same category; stored entries for categories that
+    //     are not on the page (deselected for now) are kept.
+    //   - A service id that is not in validProviderIds is dropped, so a deleted service leaves
+    //     nothing dangling.
+    //   - An entry with nothing filled in is not stored.
+    mergeCategoryMappings: function (existing, rows, validProviderIds) {
+        var valid = {};
+        (validProviderIds || []).forEach(function (id) { valid[id] = true; });
+        var text = function (v) { return (v === null || v === undefined ? '' : String(v)).trim(); };
+
+        var byKey = {};
+        var order = [];
+        (existing || []).concat(rows || []).forEach(function (m) {
+            var id = parseInt(m.CategoryId, 10);
+            if (isNaN(id)) return;
+            var key = m.ContentType + '|' + id;
+            if (!Object.prototype.hasOwnProperty.call(byKey, key)) order.push(key);
+            byKey[key] = m;
+        });
+
+        var result = [];
+        order.forEach(function (key) {
+            var m = byKey[key];
+            var entry = {
+                ContentType: m.ContentType,
+                CategoryId: parseInt(m.CategoryId, 10),
+                VodProviderId: valid[m.VodProviderId] ? m.VodProviderId : '',
+                Country: text(m.Country),
+                Language: text(m.Language),
+                Tags: text(m.Tags),
+                Notes: text(m.Notes)
+            };
+            if (entry.VodProviderId || entry.Country || entry.Language || entry.Tags || entry.Notes) {
+                result.push(entry);
+            }
+        });
+
+        return result;
+    },
+
+    // ---- VoD providers (the list of streaming services) ----
+
+    // Reads the list as it stands in the page, so a name typed but not saved survives a redraw.
+    readVodProviders: function () {
+        var container = document.getElementById('vodProviderList');
+        if (!container) return this.vodProviders.slice();
+
+        var result = [];
+        container.querySelectorAll('.xtream-vodprovider').forEach(function (card) {
+            result.push({
+                Id: card.getAttribute('data-vp-id'),
+                Name: card.querySelector('.vp-name').value.trim(),
+                IconVersion: parseInt(card.getAttribute('data-icon-version'), 10) || 0
+            });
+        });
+
+        return result;
+    },
+
+    renderVodProviders: function () {
+        var self = this;
+        var container = document.getElementById('vodProviderList');
+        if (!container) return;
+
+        var html = '';
+        if (self.vodProviders.length === 0) {
+            html += '<div class="fieldDescription" style="margin-bottom: 12px;">No VoD providers yet.</div>';
+        }
+
+        self.vodProviders.forEach(function (vp) {
+            var hasIcon = vp.IconVersion > 0;
+            html += '<div class="xtream-vodprovider" data-vp-id="' + self.escapeHtml(vp.Id) + '" data-icon-version="' + (vp.IconVersion || 0) + '">';
+            html += hasIcon
+                ? '<img class="vp-icon" alt="" src="' + self.escapeHtml(self.vodProviderIconUrl(vp)) + '"/>'
+                : '<div class="vp-icon vp-icon-empty">No icon</div>';
+            html += '<div class="inputContainer" style="flex: 1; min-width: 160px; margin: 0;">';
+            html += '<input is="emby-input" type="text" class="vp-name" placeholder="Name, e.g. Netflix" value="' + self.escapeHtml(vp.Name) + '"/></div>';
+            html += '<input type="file" class="vp-icon-file" accept="image/png,image/jpeg,image/gif,image/webp"/>';
+            if (hasIcon) {
+                html += '<button is="emby-button" type="button" class="raised vp-icon-remove">Remove icon</button>';
+            }
+            html += '<button is="emby-button" type="button" class="raised button-cancel vp-remove">Remove</button>';
+            html += '<span class="vp-status"></span>';
+            html += '</div>';
+        });
+
+        container.innerHTML = html;
+
+        container.querySelectorAll('.xtream-vodprovider').forEach(function (card) {
+            var id = card.getAttribute('data-vp-id');
+            card.querySelector('.vp-name').addEventListener('change', function () {
+                self.vodProviders = self.readVodProviders();
+                self.renderVodProviderOptions();
+            });
+            card.querySelector('.vp-icon-file').addEventListener('change', function () {
+                var file = this.files && this.files[0];
+                if (file) self.uploadVodProviderIcon(card, id, file);
+            });
+            var removeIcon = card.querySelector('.vp-icon-remove');
+            if (removeIcon) {
+                removeIcon.addEventListener('click', function () { self.removeVodProviderIcon(id); });
+            }
+            card.querySelector('.vp-remove').addEventListener('click', function () { self.removeVodProvider(id); });
+        });
+
+        self.renderVodProviderOptions();
+    },
+
+    addVodProvider: function () {
+        this.vodProviders = this.readVodProviders();
+        this.vodProviders.push({ Id: this.newVodProviderId(), Name: '', IconVersion: 0 });
+        this.renderVodProviders();
+
+        var names = document.querySelectorAll('#vodProviderList .vp-name');
+        if (names.length > 0 && names[names.length - 1].focus) names[names.length - 1].focus();
+    },
+
+    countCategoriesUsingVodProvider: function (id) {
+        this.syncCategoryMappingsFromUI();
+        var count = 0;
+        this.providers.forEach(function (prov) {
+            (prov.CategoryMappings || []).forEach(function (m) {
+                if (m.VodProviderId === id) count++;
+            });
+        });
+
+        return count;
+    },
+
+    removeVodProvider: function (id) {
+        var self = this;
+        self.vodProviders = self.readVodProviders();
+        var vp = self.vodProviders.filter(function (v) { return v.Id === id; })[0];
+        if (!vp) return;
+
+        var used = self.countCategoriesUsingVodProvider(id);
+        var text = 'Remove "' + (vp.Name || 'this entry') + '"?';
+        if (used > 0) {
+            text += '\n\n' + used + ' categor' + (used === 1 ? 'y is' : 'ies are') + ' assigned to it and will become unassigned.';
+        }
+        if (!confirm(text)) return;
+
+        self.vodProviders = self.vodProviders.filter(function (v) { return v.Id !== id; });
+        // An icon the server never saved a reference to is not needed for anything: delete it now.
+        // One that is saved stays until Save, in case the page is left without saving.
+        if (!self.savedVodProviderIcons[id]) self.deleteVodProviderIconFile(id);
+        self.renderVodProviders();
+        self.renderCategoryMappings();
+    },
+
+    removeVodProviderIcon: function (id) {
+        var self = this;
+        self.vodProviders = self.readVodProviders();
+        self.vodProviders.forEach(function (v) {
+            if (v.Id === id) v.IconVersion = 0;
+        });
+        if (!self.savedVodProviderIcons[id]) self.deleteVodProviderIconFile(id);
+        self.renderVodProviders();
+        self.renderCategoryMappings();
+    },
+
+    deleteVodProviderIconFile: function (id) {
+        return fetch(ApiClient.getUrl('XtreamLibrary/VodProviderIcon/' + id), {
+            method: 'DELETE',
+            headers: this.vodProviderAuthHeader()
+        }).catch(function (error) {
+            console.error('Failed to delete VoD provider icon:', error);
+        });
+    },
+
+    // After a save: remove the files of icons the saved list no longer carries, and remember what
+    // the server now holds.
+    deleteUnusedVodProviderIcons: function (saved) {
+        var self = this;
+        var kept = {};
+        saved.forEach(function (v) {
+            if (v.IconVersion > 0) kept[v.Id] = v.IconVersion;
+        });
+        Object.keys(self.savedVodProviderIcons).forEach(function (id) {
+            if (!kept[id]) self.deleteVodProviderIconFile(id);
+        });
+        self.savedVodProviderIcons = kept;
+    },
+
+    uploadVodProviderIcon: function (card, id, file) {
+        var self = this;
+        var status = card.querySelector('.vp-status');
+
+        if (file.size > self.maxIconBytes) {
+            status.textContent = 'The icon is larger than ' + (self.maxIconBytes / 1024) + ' KB.';
+            return;
+        }
+
+        status.textContent = 'Uploading...';
+
+        // The raw image is the request body; the server decides what it is from its first bytes.
+        fetch(ApiClient.getUrl('XtreamLibrary/VodProviderIcon/' + id), {
+            method: 'POST',
+            headers: {
+                'Authorization': 'MediaBrowser Token=' + ApiClient.accessToken(),
+                'Content-Type': file.type || 'application/octet-stream'
+            },
+            body: file
+        }).then(function (r) {
+            return r.json().catch(function () { return {}; }).then(function (body) {
+                if (!r.ok) throw new Error(body.Message || body.message || ('HTTP ' + r.status));
+                return body;
+            });
+        }).then(function (body) {
+            var version = body.Version || body.version || 0;
+            self.vodProviders = self.readVodProviders();
+            self.vodProviders.forEach(function (v) {
+                if (v.Id === id) v.IconVersion = version;
+            });
+            self.renderVodProviders();
+            self.renderCategoryMappings();
+        }).catch(function (error) {
+            console.error('Failed to upload VoD provider icon:', error);
+            status.textContent = 'Failed: ' + (error.message || 'upload error');
+        });
+    },
+
+    // Redraws the VoD provider dropdowns (the bulk one and one per category row) from the current
+    // list, keeping what each had selected, and refreshes the little icon next to each.
+    renderVodProviderOptions: function () {
+        var self = this;
+        var providers = self.readVodProviders().filter(function (v) { return v.Name; });
+        var html = '<option value="">&mdash; none &mdash;</option>';
+        providers.forEach(function (v) {
+            html += '<option value="' + self.escapeHtml(v.Id) + '">' + self.escapeHtml(v.Name) + '</option>';
+        });
+        var known = {};
+        providers.forEach(function (v) { known[v.Id] = v; });
+
+        var refill = function (select) {
+            var current = known[select.value] ? select.value : '';
+            select.innerHTML = html;
+            select.value = current;
+        };
+
+        var bulk = document.getElementById('selBulkVodProvider');
+        if (bulk) refill(bulk);
+
+        document.querySelectorAll('#categoryMappingList .cm-provider').forEach(refill);
+        document.querySelectorAll('#categoryMappingList .cm-row').forEach(function (row) {
+            self.updateCategoryRowIcon(row, known);
+        });
+    },
+
+    // ---- Categories ----
+
+    updateCategoryRowIcon: function (row, knownProviders) {
+        var img = row.querySelector('.cm-vp-icon');
+        var select = row.querySelector('.cm-provider');
+        if (!img || !select) return;
+
+        var vp = knownProviders[select.value];
+        if (vp && vp.IconVersion > 0) {
+            img.setAttribute('src', this.vodProviderIconUrl(vp));
+            img.style.display = '';
+        } else {
+            img.removeAttribute('src');
+            img.style.display = 'none';
+        }
+    },
+
+    // Reads the category rows as drawn: [{ ContentType, CategoryId, VodProviderId, Country, ... }].
+    readCategoryMappingRows: function () {
+        var result = [];
+        document.querySelectorAll('#categoryMappingList .cm-row').forEach(function (row) {
+            var read = function (selector) {
+                var el = row.querySelector(selector);
+                return el ? el.value : '';
+            };
+            result.push({
+                ContentType: row.getAttribute('data-content-type'),
+                CategoryId: parseInt(row.getAttribute('data-category-id'), 10),
+                VodProviderId: read('.cm-provider'),
+                Country: read('.cm-country'),
+                Language: read('.cm-language'),
+                Tags: read('.cm-tags'),
+                Notes: read('.cm-notes')
+            });
+        });
+
+        return result;
+    },
+
+    // Writes the drawn rows onto the active provider. A no-op while no rows are drawn.
+    syncCategoryMappingsFromUI: function () {
+        var p = this.providers[this.activeProviderIndex];
+        if (!p) return;
+
+        var rows = this.readCategoryMappingRows();
+        if (rows.length === 0) return;
+
+        var ids = this.readVodProviders().filter(function (v) { return v.Name; }).map(function (v) { return v.Id; });
+        p.CategoryMappings = this.mergeCategoryMappings(p.CategoryMappings, rows, ids);
+    },
+
+    renderCategoryMappings: function () {
+        var self = this;
+        var container = document.getElementById('categoryMappingList');
+        if (!container) return;
+
+        var p = self.providers[self.activeProviderIndex];
+        var status = document.getElementById('categoryMappingStatus');
+        if (!p) {
+            container.innerHTML = '';
+            return;
+        }
+
+        // Edits that are not on the provider yet, before the rows are replaced.
+        self.syncCategoryMappingsFromUI();
+
+        var stored = {};
+        (p.CategoryMappings || []).forEach(function (m) {
+            stored[m.ContentType + '|' + m.CategoryId] = m;
+        });
+
+        var html = '';
+        var total = 0;
+        var anyLoaded = false;
+
+        self.categoryMappingTypes.forEach(function (t) {
+            var categories = t.type === 'vod' ? self.vodCategories : self.seriesCategories;
+            // Nothing to list until the provider has answered. It also keeps the selection from
+            // being read while the folder list on the page still belongs to the previous provider.
+            if (!categories || categories.length === 0) return;
+            anyLoaded = true;
+
+            // Movies or Series switched off for this provider: nothing of that kind is synced.
+            var syncEl = document.getElementById(t.type === 'vod' ? 'chkSyncMovies' : 'chkSyncSeries');
+            if (syncEl && !syncEl.checked) return;
+
+            self.effectiveCategories(categories, self.getCategorySelection(t.type)).forEach(function (c) {
+                var m = stored[t.contentType + '|' + c.CategoryId] || {};
+                total++;
+                html += '<div class="cm-row" data-content-type="' + t.contentType + '" data-category-id="' + c.CategoryId + '"';
+                html += ' data-search="' + self.escapeHtml((c.CategoryName + ' ' + c.CategoryId).toLowerCase()) + '" data-vp="' + self.escapeHtml(m.VodProviderId || '') + '">';
+                html += '<div class="cm-title"><strong>' + self.escapeHtml(c.CategoryName) + '</strong> ';
+                html += '<span class="cm-id">(ID: ' + c.CategoryId + ')</span> <span class="cm-badge">' + t.label + '</span></div>';
+                html += '<div class="cm-fields">';
+                html += '<div class="inputContainer"><label class="inputLabel inputLabelUnfocused">VoD provider</label>';
+                html += '<div class="cm-provider-cell"><img class="cm-vp-icon" alt="" style="display: none;"/>';
+                html += '<div class="selectContainer"><select is="emby-select" class="cm-provider"></select></div></div></div>';
+                html += self.categoryFieldHtml('Country', 'cm-country', m.Country, 'e.g. DE');
+                html += self.categoryFieldHtml('Language', 'cm-language', m.Language, 'e.g. de');
+                html += self.categoryFieldHtml('Tags', 'cm-tags', m.Tags, 'comma separated');
+                html += self.categoryFieldHtml('Notes', 'cm-notes', m.Notes, '');
+                html += '</div></div>';
+            });
+        });
+
+        container.innerHTML = html;
+
+        // The dropdowns are filled in from the list, and then given the stored choice.
+        self.renderVodProviderOptions();
+        container.querySelectorAll('.cm-row').forEach(function (row) {
+            var select = row.querySelector('.cm-provider');
+            var wanted = row.getAttribute('data-vp');
+            if (wanted && select) select.value = wanted;
+            if (select) {
+                select.addEventListener('change', function () {
+                    var known = {};
+                    self.readVodProviders().forEach(function (v) { known[v.Id] = v; });
+                    self.updateCategoryRowIcon(row, known);
+                });
+            }
+        });
+        // The value assignment above did not fire change; draw the icons for it.
+        self.renderVodProviderOptions();
+
+        self.categoryMappingStatusText = anyLoaded
+            ? total + ' categor' + (total === 1 ? 'y' : 'ies') + ' synced for this provider.'
+            : 'No categories loaded yet. They load from the provider; if this stays empty, check its credentials on the Provider tab.';
+        if (status) status.textContent = self.categoryMappingStatusText;
+
+        self.applyCategoryMappingFilter();
+    },
+
+    categoryFieldHtml: function (label, cssClass, value, placeholder) {
+        var html = '<div class="inputContainer"><label class="inputLabel inputLabelUnfocused">' + label + '</label>';
+        html += '<input is="emby-input" type="text" class="' + cssClass + '" placeholder="' + this.escapeHtml(placeholder) + '" value="' + this.escapeHtml(value || '') + '"/></div>';
+        return html;
+    },
+
+    // Hides the rows that do not match the filter box.
+    applyCategoryMappingFilter: function () {
+        var input = document.getElementById('txtCategoryMappingSearch');
+        var query = ((input && input.value) || '').trim().toLowerCase();
+
+        var shown = 0;
+        document.querySelectorAll('#categoryMappingList .cm-row').forEach(function (row) {
+            var matches = query === '' || (row.getAttribute('data-search') || '').indexOf(query) !== -1;
+            row.style.display = matches ? '' : 'none';
+            if (matches) shown++;
+        });
+
+        var status = document.getElementById('categoryMappingStatus');
+        if (status && this.categoryMappingStatusText) {
+            status.textContent = this.categoryMappingStatusText + (query === '' ? '' : ' ' + shown + ' shown.');
+        }
+    },
+
+    // Sets the VoD provider of every category row that is shown (not hidden by the filter).
+    applyBulkVodProvider: function () {
+        var self = this;
+        var bulk = document.getElementById('selBulkVodProvider');
+        if (!bulk) return;
+
+        var known = {};
+        self.readVodProviders().forEach(function (v) { known[v.Id] = v; });
+        document.querySelectorAll('#categoryMappingList .cm-row').forEach(function (row) {
+            if (row.style.display === 'none') return;
+            var select = row.querySelector('.cm-provider');
+            if (!select) return;
+            select.value = bulk.value;
+            self.updateCategoryRowIcon(row, known);
+        });
     },
 
     // =====================
@@ -3386,6 +3966,18 @@ function initXtreamLibraryConfig() {
     });
 
     if (form) {
+        // A required field on a tab that is not showing (URL, user and password on the Provider tab
+        // while no provider is set up) makes the browser refuse the submit and say nothing, since it
+        // cannot focus a hidden control. Save then seems to do nothing at all. The invalid event is
+        // raised before the browser tries to show its message, so opening the tab here lets the
+        // message appear on the field.
+        form.addEventListener('invalid', function (e) {
+            var panel = e.target && e.target.closest ? e.target.closest('.xtream-tab-content') : null;
+            if (panel && !panel.classList.contains('active') && panel.id.indexOf('tab-') === 0) {
+                XtreamLibraryConfig.switchTab(panel.id.substring(4));
+            }
+        }, true);
+
         form.addEventListener('submit', function (e) {
             e.preventDefault();
             XtreamLibraryConfig.saveConfig();
@@ -3638,6 +4230,33 @@ function initXtreamLibraryConfig() {
             if (!p) return;
             p.Name = this.value.trim();
             XtreamLibraryConfig.renderProviderSelector();
+        });
+    }
+
+    var btnAddVodProvider = document.getElementById('btnAddVodProvider');
+    if (btnAddVodProvider) {
+        btnAddVodProvider.addEventListener('click', function (e) {
+            e.preventDefault();
+            XtreamLibraryConfig.addVodProvider();
+        });
+    }
+
+    var txtCategoryMappingSearch = document.getElementById('txtCategoryMappingSearch');
+    if (txtCategoryMappingSearch) {
+        txtCategoryMappingSearch.addEventListener('input', function () {
+            XtreamLibraryConfig.applyCategoryMappingFilter();
+        });
+        // Enter in a text field of a form submits it, which here would save the whole page.
+        txtCategoryMappingSearch.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') e.preventDefault();
+        });
+    }
+
+    var btnApplyBulkVodProvider = document.getElementById('btnApplyBulkVodProvider');
+    if (btnApplyBulkVodProvider) {
+        btnApplyBulkVodProvider.addEventListener('click', function (e) {
+            e.preventDefault();
+            XtreamLibraryConfig.applyBulkVodProvider();
         });
     }
 
