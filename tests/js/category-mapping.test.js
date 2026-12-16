@@ -79,15 +79,15 @@ test('effectiveCategories follows the rules the sync uses', async (t) => {
 test('mergeCategoryMappings', async (t) => {
     const config = loadConfig();
     const row = (overrides) => Object.assign({
-        ContentType: 'Movie', CategoryId: 1, VodProviderId: '', Country: '', Language: '', Tags: '', Notes: '',
+        ContentType: 'Movie', CategoryId: 1, VodProviderId: '', Tags: '',
     }, overrides);
 
     await t.test('a row replaces the stored entry of the same category', () => {
         const result = config.mergeCategoryMappings(
-            [row({ VodProviderId: NETFLIX, Country: 'DE' })],
-            [row({ VodProviderId: JOYN, Country: 'AT' })],
+            [row({ VodProviderId: NETFLIX, Tags: 'old' })],
+            [row({ VodProviderId: JOYN, Tags: 'new' })],
             [NETFLIX, JOYN]);
-        assert.deepStrictEqual(result.map((m) => [m.VodProviderId, m.Country]), [[JOYN, 'AT']]);
+        assert.deepStrictEqual(result.map((m) => [m.VodProviderId, m.Tags]), [[JOYN, 'new']]);
     });
 
     await t.test('entries for categories that are not on the page are kept', () => {
@@ -107,7 +107,7 @@ test('mergeCategoryMappings', async (t) => {
     });
 
     await t.test('an entry with nothing filled in is not stored, which is also how a row is cleared', () => {
-        const result = config.mergeCategoryMappings([row({ Country: 'DE' })], [row({ Country: '   ' })], []);
+        const result = config.mergeCategoryMappings([row({ Tags: 'docu' })], [row({ Tags: '   ' })], []);
         assert.deepStrictEqual(result, []);
     });
 
@@ -123,13 +123,12 @@ test('mergeCategoryMappings', async (t) => {
     });
 
     await t.test('text is trimmed and an entry from an older config without the field is tolerated', () => {
-        const result = config.mergeCategoryMappings(undefined, [row({ Notes: '  hello ', Tags: ' a, b ' })], []);
-        assert.strictEqual(result[0].Notes, 'hello');
+        const result = config.mergeCategoryMappings(undefined, [row({ Tags: ' a, b ' })], []);
         assert.strictEqual(result[0].Tags, 'a, b');
     });
 
     await t.test('a row with an unreadable category id is skipped', () => {
-        assert.deepStrictEqual(config.mergeCategoryMappings([], [row({ CategoryId: NaN, Notes: 'x' })], []), []);
+        assert.deepStrictEqual(config.mergeCategoryMappings([], [row({ CategoryId: NaN, Tags: 'x' })], []), []);
     });
 });
 
@@ -150,7 +149,7 @@ function rowElement(contentType, categoryId, fields) {
     return element({
         getAttribute: (attr) => ({ 'data-content-type': contentType, 'data-category-id': String(categoryId) })[attr] || null,
         querySelector: (selector) => {
-            const key = { '.cm-provider': 'VodProviderId', '.cm-country': 'Country', '.cm-language': 'Language', '.cm-tags': 'Tags', '.cm-notes': 'Notes' }[selector];
+            const key = { '.cm-provider': 'VodProviderId', '.cm-tags': 'Tags' }[selector];
             return key ? element({ value: fields[key] || '' }) : null;
         },
     });
@@ -164,7 +163,7 @@ test('syncCategoryMappingsFromUI', async (t) => {
         config.activeProviderIndex = 1;
 
         const restore = withDocument({}, {
-            '#categoryMappingList .cm-row': [rowElement('Series', 7, { VodProviderId: NETFLIX, Country: 'DE' })],
+            '#categoryMappingList .cm-row': [rowElement('Series', 7, { VodProviderId: NETFLIX })],
         });
         try {
             config.syncCategoryMappingsFromUI();
@@ -181,7 +180,7 @@ test('syncCategoryMappingsFromUI', async (t) => {
 
     await t.test('leaves the stored mappings alone while no rows are drawn', () => {
         const config = loadConfig();
-        const stored = [{ ContentType: 'Movie', CategoryId: 1, VodProviderId: NETFLIX, Country: '', Language: '', Tags: '', Notes: '' }];
+        const stored = [{ ContentType: 'Movie', CategoryId: 1, VodProviderId: NETFLIX, Tags: '' }];
         config.vodProviders = [{ Id: NETFLIX, Name: 'Netflix', IconVersion: 0 }];
         config.providers = [{ CategoryMappings: stored }];
         config.activeProviderIndex = 0;

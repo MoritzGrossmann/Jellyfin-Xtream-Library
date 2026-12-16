@@ -214,6 +214,11 @@
             border: 1px solid rgba(255,255,255,0.15);
             border-radius: 6px;
         }
+        /* emby-input puts a label above the field even when there is no text for it, which
+           pushes the name below the middle of the card. */
+        .xtream-vodprovider .inputLabel {
+            display: none;
+        }
         .vp-icon, .cm-vp-icon {
             width: 48px;
             height: 48px;
@@ -237,7 +242,7 @@
         .cm-toolbar {
             display: flex;
             flex-wrap: wrap;
-            align-items: center;
+            align-items: flex-end;
             gap: 10px;
             margin-bottom: 12px;
         }
@@ -262,7 +267,7 @@
         }
         .cm-fields {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
             gap: 8px 12px;
             align-items: end;
         }
@@ -271,7 +276,7 @@
         }
         .cm-provider-cell {
             display: flex;
-            align-items: center;
+            align-items: flex-end;
             gap: 8px;
         }
         .cm-provider-cell .selectContainer {
@@ -1095,14 +1100,14 @@
                             <h3 class="sectionTitle">Categories</h3>
                             <div class="fieldDescription" style="margin-bottom: 12px;">
                                 The movie and series categories you have selected on the Movies and Series tabs for the provider selected
-                                above. Categories you have not ticked there are not listed. Record where each one comes from. These notes are only stored for now; the sync does not use them yet.
+                                above. Categories you have not ticked there are not listed. Record where each one comes from. The sync does not use this; write the tags to your library with the button below the list.
                             </div>
                             <div class="cm-toolbar">
                                 <div class="inputContainer" style="margin: 0; flex: 1; min-width: 200px;">
-                                    <input is="emby-input" type="text" id="txtCategoryMappingSearch" placeholder="Filter categories"/>
+                                    <input is="emby-input" type="text" id="txtCategoryMappingSearch" label="Filter categories"/>
                                 </div>
                                 <div class="selectContainer" style="margin: 0; min-width: 180px;">
-                                    <select is="emby-select" id="selBulkVodProvider"></select>
+                                    <select is="emby-select" id="selBulkVodProvider" label="VoD provider"></select>
                                 </div>
                                 <button is="emby-button" type="button" class="raised" id="btnApplyBulkVodProvider">
                                     <span>Assign to shown categories</span>
@@ -1110,6 +1115,17 @@
                             </div>
                             <div id="categoryMappingStatus" class="fieldDescription" style="margin-bottom: 8px;"></div>
                             <div id="categoryMappingList"></div>
+                            <div style="margin-top: 12px;">
+                                <button is="emby-button" type="button" class="raised" id="btnWriteCategoryTags">
+                                    <span>Write tags to metadata</span>
+                                </button>
+                                <div class="fieldDescription">
+                                    Saves this page, then adds the tags above (all providers) to the movies and series of each category.
+                                    This also happens by itself after every Jellyfin library scan, so new items get their tags then.
+                                    Existing tags are kept, and a tag you delete here stays on items that already have it.
+                                </div>
+                                <div id="categoryTagStatus" class="fieldDescription"></div>
+                            </div>
                         </div>
                     </div>
 

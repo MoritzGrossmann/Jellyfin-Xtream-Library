@@ -551,7 +551,8 @@ var XtreamLibraryConfig = (function () {
 
         Dashboard.showLoadingMsg();
 
-        ApiClient.getPluginConfiguration(this.pluginUniqueId).then(function (config) {
+        // Returned so that writeCategoryTags can wait for it; the early exits above return nothing.
+        return ApiClient.getPluginConfiguration(this.pluginUniqueId).then(function (config) {
             // Streaming services. One without a name cannot be told apart in a dropdown, so it is
             // not kept. Categories that pointed at a service that is gone become unassigned.
             var vodProviders = self.readVodProviders().filter(function (v) { return v.Name; });
@@ -620,7 +621,7 @@ var XtreamLibraryConfig = (function () {
             var catchupShift = parseInt(document.getElementById('txtCatchupTimeShiftMinutes').value);
             config.CatchupTimeShiftMinutes = isNaN(catchupShift) ? 0 : catchupShift;
 
-            ApiClient.updatePluginConfiguration(self.pluginUniqueId, config).then(function () {
+            return ApiClient.updatePluginConfiguration(self.pluginUniqueId, config).then(function () {
                 // Only now are icons that were removed unused for good.
                 self.deleteUnusedVodProviderIcons(vodProviders);
                 self.vodProviders = vodProviders;
@@ -2323,12 +2324,9 @@ var XtreamLibraryConfig = (function () {
                 ContentType: m.ContentType,
                 CategoryId: parseInt(m.CategoryId, 10),
                 VodProviderId: valid[m.VodProviderId] ? m.VodProviderId : '',
-                Country: text(m.Country),
-                Language: text(m.Language),
-                Tags: text(m.Tags),
-                Notes: text(m.Notes)
+                Tags: text(m.Tags)
             };
-            if (entry.VodProviderId || entry.Country || entry.Language || entry.Tags || entry.Notes) {
+            if (entry.VodProviderId || entry.Tags) {
                 result.push(entry);
             }
         });
@@ -2562,7 +2560,7 @@ var XtreamLibraryConfig = (function () {
         }
     },
 
-    // Reads the category rows as drawn: [{ ContentType, CategoryId, VodProviderId, Country, ... }].
+    // Reads the category rows as drawn: [{ ContentType, CategoryId, VodProviderId, Tags }].
     readCategoryMappingRows: function () {
         var result = [];
         document.querySelectorAll('#categoryMappingList .cm-row').forEach(function (row) {
@@ -2574,10 +2572,7 @@ var XtreamLibraryConfig = (function () {
                 ContentType: row.getAttribute('data-content-type'),
                 CategoryId: parseInt(row.getAttribute('data-category-id'), 10),
                 VodProviderId: read('.cm-provider'),
-                Country: read('.cm-country'),
-                Language: read('.cm-language'),
-                Tags: read('.cm-tags'),
-                Notes: read('.cm-notes')
+                Tags: read('.cm-tags')
             });
         });
 
@@ -2639,13 +2634,9 @@ var XtreamLibraryConfig = (function () {
                 html += '<div class="cm-title"><strong>' + self.escapeHtml(c.CategoryName) + '</strong> ';
                 html += '<span class="cm-id">(ID: ' + c.CategoryId + ')</span> <span class="cm-badge">' + t.label + '</span></div>';
                 html += '<div class="cm-fields">';
-                html += '<div class="inputContainer"><label class="inputLabel inputLabelUnfocused">VoD provider</label>';
                 html += '<div class="cm-provider-cell"><img class="cm-vp-icon" alt="" style="display: none;"/>';
-                html += '<div class="selectContainer"><select is="emby-select" class="cm-provider"></select></div></div></div>';
-                html += self.categoryFieldHtml('Country', 'cm-country', m.Country, 'e.g. DE');
-                html += self.categoryFieldHtml('Language', 'cm-language', m.Language, 'e.g. de');
+                html += '<div class="selectContainer"><select is="emby-select" class="cm-provider" label="VoD provider"></select></div></div>';
                 html += self.categoryFieldHtml('Tags', 'cm-tags', m.Tags, 'comma separated');
-                html += self.categoryFieldHtml('Notes', 'cm-notes', m.Notes, '');
                 html += '</div></div>';
             });
         });
@@ -2720,6 +2711,46 @@ var XtreamLibraryConfig = (function () {
             select.value = bulk.value;
             self.updateCategoryRowIcon(row, known);
         });
+    },
+
+    // Saves the page, then has the server add the saved tags to the movies and series.
+    writeCategoryTags: function () {
+        var self = this;
+        var status = document.getElementById('categoryTagStatus');
+        var button = document.getElementById('btnWriteCategoryTags');
+        var saving = self.saveConfig();
+        if (!saving) return undefined;
+
+        button.disabled = true;
+        status.textContent = 'Writing tags...';
+
+        return saving.then(function () {
+            return fetch(ApiClient.getUrl('XtreamLibrary/CategoryTags'), {
+                method: 'POST',
+                headers: self.vodProviderAuthHeader()
+            });
+        }).then(function (r) {
+            return r.json().catch(function () { return null; }).then(function (body) {
+                if (!r.ok) throw new Error(typeof body === 'string' ? body : 'HTTP ' + r.status);
+                return body;
+            });
+        }).then(function (body) {
+            status.textContent = self.describeCategoryTagResult(body);
+        }).catch(function (error) {
+            console.error('Failed to write category tags:', error);
+            status.textContent = 'Failed: ' + (error.message || 'error');
+        }).then(function () {
+            button.disabled = false;
+        });
+    },
+
+    describeCategoryTagResult: function (result) {
+        var n = function (name) { return result[name] || result[name.charAt(0).toLowerCase() + name.slice(1)] || 0; };
+        var text = n('Updated') + ' updated, ' + n('Unchanged') + ' already had their tags.';
+        if (n('NotInLibrary')) text += ' ' + n('NotInLibrary') + ' synced folders are not in the Jellyfin library yet (run a library scan).';
+        if (n('FailedCategories')) text += ' ' + n('FailedCategories') + ' categories could not be loaded from the provider.';
+        if (n('ProvidersWithoutSnapshot')) text += ' A provider has no sync record yet: run a sync first.';
+        return text;
     },
 
     // =====================
@@ -4256,6 +4287,14 @@ function initXtreamLibraryConfig() {
         // Enter in a text field of a form submits it, which here would save the whole page.
         txtCategoryMappingSearch.addEventListener('keydown', function (e) {
             if (e.key === 'Enter') e.preventDefault();
+        });
+    }
+
+    var btnWriteCategoryTags = document.getElementById('btnWriteCategoryTags');
+    if (btnWriteCategoryTags) {
+        btnWriteCategoryTags.addEventListener('click', function (e) {
+            e.preventDefault();
+            XtreamLibraryConfig.writeCategoryTags();
         });
     }
 

@@ -16,7 +16,7 @@
 namespace Jellyfin.Xtream.Library;
 
 /// <summary>
-/// The notes kept for one category of one Xtream provider on the Category Mapping tab. Nothing in
+/// What is recorded for one category of one Xtream provider on the Category Mapping tab. Nothing in
 /// the sync reads these yet; they are stored so they can later be written into the metadata of the
 /// movies and series that come from the category.
 /// </summary>
@@ -50,22 +50,7 @@ public class CategoryMapping
     public string VodProviderId { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets the country the content is aimed at, free text.
-    /// </summary>
-    public string Country { get; set; } = string.Empty;
-
-    /// <summary>
-    /// Gets or sets the language of the content, free text.
-    /// </summary>
-    public string Language { get; set; } = string.Empty;
-
-    /// <summary>
     /// Gets or sets comma-separated tags.
     /// </summary>
     public string Tags { get; set; } = string.Empty;
-
-    /// <summary>
-    /// Gets or sets a free note.
-    /// </summary>
-    public string Notes { get; set; } = string.Empty;
 }

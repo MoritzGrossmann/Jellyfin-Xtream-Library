@@ -39,10 +39,7 @@ public class CategoryMappingConfigTests
             ContentType = CategoryMapping.SeriesType,
             CategoryId = 2380,
             VodProviderId = new string('b', 32),
-            Country = "DE",
-            Language = "de",
             Tags = "reality, docu",
-            Notes = "from the Joyn bundle",
         });
         config.Providers.Add(provider);
 
@@ -60,7 +57,6 @@ public class CategoryMappingConfigTests
         mapping.CategoryId.Should().Be(2380);
         mapping.VodProviderId.Should().Be(new string('b', 32));
         mapping.Tags.Should().Be("reality, docu");
-        mapping.Notes.Should().Be("from the Joyn bundle");
     }
 
     [Fact]
