@@ -8,6 +8,14 @@
         "category": "General",
         "versions": [
             {
+                "version": "2.0.30.0",
+                "changelog": "Category Mapping tab\n\nNew \"Category Mapping\" tab: assign a VoD provider (with its own icon) and tags to your movie and series categories. \"Write tags to metadata\" adds the tags to the movies and series, with a progress bar, and new items get them after every Jellyfin library scan. Existing tags are kept.\n\nAlso fixed: the settings page can now be saved without a provider configured.",
+                "targetAbi": "12.0.0.0",
+                "sourceUrl": "https://github.com/MoritzGrossmann/Jellyfin-Xtream-Library/releases/download/v2.0.30.0/jellyfin-xtream-library_2.0.30.0.zip",
+                "checksum": "41CCCE27F4C6A6C40935FE12EA7D8FFD",
+                "timestamp": "2026-12-16T11:43:24Z"
+            },
+            {
                 "version": "2.0.29.3",
                 "changelog": "Plugin image in the Jellyfin catalog\n\nThe plugin now has a picture in the Jellyfin plugin catalog and on its installed-plugin page. Nothing changes in how the plugin works.",
                 "targetAbi": "12.0.0.0",
