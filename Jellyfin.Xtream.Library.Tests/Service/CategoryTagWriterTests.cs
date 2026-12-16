@@ -116,9 +116,31 @@ public sealed class CategoryTagWriterTests : IDisposable
         _library.VerifyNoOtherCalls();
     }
 
+    [Fact]
+    public async Task ReportsProgressWhileWriting_AndResetsItAfterwards()
+    {
+        await SaveSnapshotAsync();
+        _provider.CategoryMappings.Add(new CategoryMapping { ContentType = CategoryMapping.MovieType, CategoryId = 1, Tags = "netflix" });
+        _client.Setup(c => c.GetVodStreamsByCategoryAsync(It.IsAny<ConnectionInfo>(), 1, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new StreamInfo { StreamId = 10 }]);
+        Items(BaseItemKind.Movie, new Movie { Path = "/config/lib/Movies/Film (2020)/Film (2020).strm" }, new Movie { Path = "/x/y.mkv" });
+        var writer = Writer();
+        CategoryTagProgress? during = null;
+        _library.Setup(l => l.UpdateItemAsync(It.IsAny<BaseItem>(), It.IsAny<BaseItem>(), It.IsAny<ItemUpdateType>(), It.IsAny<CancellationToken>()))
+            .Callback(() => during = writer.Progress)
+            .Returns(Task.CompletedTask);
+
+        await writer.WriteAsync([_provider], CancellationToken.None);
+
+        during.Should().Be(new CategoryTagProgress(true, "Tagging movies", 1, 2, 0));
+        writer.Progress.IsRunning.Should().BeFalse();
+    }
+
+    private CategoryTagWriter Writer()
+        => new(_client.Object, _snapshots, _library.Object, NullLogger<CategoryTagWriter>.Instance);
+
     private Task<CategoryTagResult> WriteAsync()
-        => new CategoryTagWriter(_client.Object, _snapshots, _library.Object, NullLogger<CategoryTagWriter>.Instance)
-            .WriteAsync([_provider], CancellationToken.None);
+        => Writer().WriteAsync([_provider], CancellationToken.None);
 
     private Task SaveSnapshotAsync()
     {

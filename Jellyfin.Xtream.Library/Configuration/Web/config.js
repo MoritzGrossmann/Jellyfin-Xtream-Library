@@ -2723,8 +2723,24 @@ var XtreamLibraryConfig = (function () {
 
         button.disabled = true;
         status.textContent = 'Writing tags...';
+        var bar = document.getElementById('categoryTagProgress');
+        var fill = document.getElementById('categoryTagProgressFill');
+        fill.style.width = '0%';
+        bar.style.display = 'block';
+        var timer = null;
+        var done = false;
 
         return saving.then(function () {
+            timer = setInterval(function () {
+                fetch(ApiClient.getUrl('XtreamLibrary/CategoryTags/Progress'), {
+                    headers: self.vodProviderAuthHeader()
+                }).then(function (r) {
+                    return r.ok ? r.json() : null;
+                }).then(function (progress) {
+                    // A late answer must not overwrite the result.
+                    if (!done && progress) self.showCategoryTagProgress(progress);
+                }).catch(function () { /* the next poll tries again */ });
+            }, 1000);
             return fetch(ApiClient.getUrl('XtreamLibrary/CategoryTags'), {
                 method: 'POST',
                 headers: self.vodProviderAuthHeader()
@@ -2740,8 +2756,23 @@ var XtreamLibraryConfig = (function () {
             console.error('Failed to write category tags:', error);
             status.textContent = 'Failed: ' + (error.message || 'error');
         }).then(function () {
+            done = true;
+            clearInterval(timer);
+            bar.style.display = 'none';
             button.disabled = false;
         });
+    },
+
+    showCategoryTagProgress: function (progress) {
+        var n = function (name) { return progress[name] || progress[name.charAt(0).toLowerCase() + name.slice(1)] || 0; };
+        if (!n('IsRunning')) return;
+        var total = n('Total');
+        var percentage = total > 0 ? Math.min(100, Math.round((n('Processed') / total) * 100)) : 0;
+        document.getElementById('categoryTagProgressFill').style.width = percentage + '%';
+        var text = n('Phase');
+        if (total > 0) text += ': ' + n('Processed') + '/' + total + ' (' + percentage + '%)';
+        if (n('Updated')) text += ' \u00b7 ' + n('Updated') + ' updated';
+        document.getElementById('categoryTagStatus').textContent = text;
     },
 
     describeCategoryTagResult: function (result) {

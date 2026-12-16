@@ -48,6 +48,14 @@ public class CategoryTagController : ControllerBase
     }
 
     /// <summary>
+    /// Tells how far writing the tags has come.
+    /// </summary>
+    /// <returns>The progress.</returns>
+    [HttpGet("Progress")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public ActionResult<CategoryTagProgress> GetProgress() => _writer.Progress;
+
+    /// <summary>
     /// Adds the saved category tags to the movies and series of those categories.
     /// </summary>
     /// <returns>What was done.</returns>

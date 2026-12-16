@@ -41,6 +41,8 @@ public class CategoryTagWriter
     private readonly ILibraryManager _libraryManager;
     private readonly ILogger<CategoryTagWriter> _logger;
 
+    private volatile CategoryTagProgress _progress = new(false, string.Empty, 0, 0, 0);
+
     /// <summary>
     /// Initializes a new instance of the <see cref="CategoryTagWriter"/> class.
     /// </summary>
@@ -61,6 +63,11 @@ public class CategoryTagWriter
     }
 
     /// <summary>
+    /// Gets how far the current run has come.
+    /// </summary>
+    public CategoryTagProgress Progress => _progress;
+
+    /// <summary>
     /// Writes the configured category tags into the library.
     /// </summary>
     /// <param name="providers">The configured providers, in configuration order.</param>
@@ -77,6 +84,7 @@ public class CategoryTagWriter
         }
         finally
         {
+            _progress = new(false, string.Empty, 0, 0, 0);
             Gate.Release();
         }
     }
@@ -86,6 +94,9 @@ public class CategoryTagWriter
         var result = new CategoryTagResult();
         var movieTags = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         var seriesTags = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+
+        int categories = providers.Where(p => p.IsEnabled).Sum(p => p.CategoryMappings.Count(m => SplitTags(m.Tags).Length > 0));
+        _progress = new(true, "Loading categories", 0, categories, 0);
 
         for (int index = 0; index < providers.Count; index++)
         {
@@ -156,6 +167,8 @@ public class CategoryTagWriter
 
         foreach (var mapping in mappings)
         {
+            // Counted up front, so a category that fails still moves the bar.
+            _progress = _progress with { Processed = _progress.Processed + 1 };
             var tags = SplitTags(mapping.Tags);
             bool isMovie = string.Equals(mapping.ContentType, CategoryMapping.MovieType, StringComparison.Ordinal);
             IEnumerable<string?> folders;
@@ -215,6 +228,8 @@ public class CategoryTagWriter
 
         var roots = wanted.Keys.Select(k => Normalize(Path.GetDirectoryName(k)!)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string label = kind == BaseItemKind.Movie ? "movies" : "series";
+        _progress = new(true, "Reading " + label + " from the library", 0, 0, result.Updated);
         var items = _libraryManager.GetItemList(new InternalItemsQuery
         {
             IncludeItemTypes = [kind],
@@ -222,9 +237,11 @@ public class CategoryTagWriter
             IsVirtualItem = false,
         });
 
+        int processed = 0;
         foreach (var item in items)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            _progress = new(true, "Tagging " + label, ++processed, items.Count, result.Updated);
             var folder = string.IsNullOrEmpty(item.Path) ? null : folderOf(item);
             if (string.IsNullOrEmpty(folder))
             {
