@@ -8,6 +8,14 @@
         "category": "General",
         "versions": [
             {
+                "version": "2.0.30.1",
+                "changelog": "Fehlerbehebungen aus dem Original:\r\n- Live-TV: Die Auswahl eines Senders synchronisiert nicht mehr die ganze Kategorie\r\n- Catch-up läuft auch beim Transcoding\r\n- Serien behalten ihren Ordner, wenn sich ihre ID ändert\r\n- Serien mit doppelt gelisteten Episoden werden nicht mehr bei jedem Sync neu geladen\r\n- Titel, die auf eine Klammer enden, bekommen den richtigen Ordner\r\n- Zwei Provider mit gemeinsamem Pfad entfernen nicht mehr gegenseitig Episoden",
+                "targetAbi": "12.0.0.0",
+                "sourceUrl": "https://github.com/MoritzGrossmann/Jellyfin-Xtream-Library/releases/download/v2.0.30.1/jellyfin-xtream-library_2.0.30.1.zip",
+                "checksum": "EA5FBD69F8A98962E730DA2231E29749",
+                "timestamp": "2026-12-23T13:45:27Z"
+            },
+            {
                 "version": "2.0.30.0",
                 "changelog": "Category Mapping tab\n\nNew \"Category Mapping\" tab: assign a VoD provider (with its own icon) and tags to your movie and series categories. \"Write tags to metadata\" adds the tags to the movies and series, with a progress bar, and new items get them after every Jellyfin library scan. Existing tags are kept.\n\nAlso fixed: the settings page can now be saved without a provider configured.",
                 "targetAbi": "12.0.0.0",
